@@ -35,13 +35,18 @@ fake `app`.
 
 ## Deploys
 
-[platform.yml](.github/workflows/platform.yml) runs `platform ci`, which deploys production on a
-push to `main` and a preview at `pr-<n>.<hostname>` for each pull request. `platform generate` runs
-the `generate` script in [package.json](package.json) first, on install, dev and every deploy, and
-that script writes the app's generated files, the docs module today. Each deploy then runs the
-`build` script, which typechecks and builds the admin into `dist/`, and the `test` script, which builds it
-again and runs the suite, so a failing test deploys nothing. The hostname
-and the platform features the app uses are in [platform.jsonc](platform.jsonc).
+pages deploys on a Platform Instance, which builds and deploys it from its repo; this repo has no
+deploy workflow and holds no deploy secrets. A push to an app's repo on the instance deploys it,
+and a pull request on that repo gets a preview at `pr-<n>.<the app's address>`. The app's name and
+address are set in the instance when the app is added.
+
+Each build installs, then runs `platform generate`, which runs the `generate` script in
+[package.json](package.json) (also run on install and dev) to write the app's generated files, the
+docs module today. It then runs the `build` script, which typechecks and builds the admin into
+`dist/`, and the `test` script, which builds it again and runs the suite, so a failing test deploys
+nothing. The platform features the app uses are in [platform.jsonc](platform.jsonc). Its `name`
+and `hostname` are ignored by the instance and stay only because the installed framework still
+requires them; drop them with the framework upgrade that makes them optional.
 
 ## Architecture
 

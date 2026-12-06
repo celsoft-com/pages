@@ -1,7 +1,7 @@
 #!/usr/bin/env zsh
 #MISE description="Migrate one old site to a target and verify it: sean | family --target <url> --target-token-env NAME [--dry-run]"
 #USAGE arg "<site>" help="The source: sean (https://sean.celsoft.com) or family (https://pages.odellfambly.us)"
-#USAGE flag "--target <url>" required=#true help="The site to migrate into, such as a preview at https://pr-N.<site hostname>"
+#USAGE flag "--target <url>" required=#true help="The pages site to migrate into, such as a new app on the Platform Instance"
 #USAGE flag "--target-token-env <name>" required=#true help="The .env.secrets name of a manage-capped token minted at <target>/tokens"
 #USAGE flag "--dry-run" help="List what would be written, write nothing, verify nothing"
 set -euo pipefail
