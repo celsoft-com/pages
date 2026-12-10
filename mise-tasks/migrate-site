@@ -1,12 +1,12 @@
 #!/usr/bin/env zsh
-#MISE description="Migrate one old site to its new app on the Platform Instance and verify it: sean | family [--dry-run]"
+#MISE description="Migrate one old site to its new app on the Platform Instance and verify it: sean | family [--dry-run | --probe]"
 #USAGE arg "<site>" help="sean (https://sean.celsoft.com to https://new-sean.celsoft.com) or family (https://pages.odellfambly.us to https://new-pages.odellfambly.us)"
 #USAGE flag "--dry-run" help="List what would be written, write nothing, verify nothing"
+#USAGE flag "--probe" help="Say how each site answers its token: who it acts as, its cap, the site's version and each read; write nothing"
 set -euo pipefail
 
 # The site names the source, the target and the two token variables. The tokens come from the
-# environment, as the instance's token script sets them, else from .env.secrets; Node reads them in
-# its own process, and none is passed or printed.
+# environment, where platform's instance-with-tokens script puts them; none is passed or printed.
 case "${usage_site:-${1:-}}" in
   sean)
     source_url=https://sean.celsoft.com; source_token=SEAN_SITE_TOKEN
@@ -17,12 +17,17 @@ case "${usage_site:-${1:-}}" in
   *) echo "migrate-site: name a site, sean or family" >&2; exit 64 ;;
 esac
 
-args=(--source "$source_url" --token-env "$source_token" --target "$target_url" --target-token-env "$target_token" --rewrite-links --redirect-old-paths)
-run() { node --env-file-if-exists=.env.secrets "$@"; }
-
-if [[ "${usage_dry_run:-}" == "true" ]]; then
-  run scripts/migrate-content.mjs "${args[@]}" --dry-run
+if [[ "${usage_probe:-}" == "true" ]]; then
+  node scripts/probe-site.mjs --site "$source_url" --token-env "$source_token"
+  node scripts/probe-site.mjs --site "$target_url" --token-env "$target_token"
   exit
 fi
-run scripts/migrate-content.mjs "${args[@]}"
-run scripts/verify-content.mjs "${args[@]}"
+
+args=(--source "$source_url" --token-env "$source_token" --target "$target_url" --target-token-env "$target_token" --rewrite-links --redirect-old-paths)
+
+if [[ "${usage_dry_run:-}" == "true" ]]; then
+  node scripts/migrate-content.mjs "${args[@]}" --dry-run
+  exit
+fi
+node scripts/migrate-content.mjs "${args[@]}"
+node scripts/verify-content.mjs "${args[@]}"

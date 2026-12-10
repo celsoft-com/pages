@@ -337,7 +337,7 @@ schema, `invalidates: "all"` and the `site` access point.
   runs either one to its new app on the Platform Instance, https://new-sean.celsoft.com or
   https://new-pages.odellfambly.us, with link rewrites and old-path redirects, then verifies it. Its tokens,
   `SEAN_SITE_TOKEN` and `SEAN_TARGET_TOKEN` (or the `FAMILY_` pair), come from the environment, where
-  platform's `instance-with-tokens` script puts short-lived ones the instance vends, else from `.env.secrets`. It compares everything with what
+  platform's `instance-with-tokens` script puts short-lived ones the instance vends. `--probe` writes nothing and says, for each site, who its token acts as, its cap, the site's version and how each read answers. It compares everything with what
   the target holds and writes only a difference, so it is fixed and run again rather than reset, and it deletes
   nothing: what only the target holds is reported. Share links cannot move, since a site keeps only their hashes.
   `--rewrite-links` moves internal links in content and templates to this site's scheme, pages under `/p`,
