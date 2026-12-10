@@ -1,20 +1,23 @@
 #!/usr/bin/env zsh
-#MISE description="Migrate one old site to a target and verify it: sean | family --target <url> --target-token-env NAME [--dry-run]"
-#USAGE arg "<site>" help="The source: sean (https://sean.celsoft.com) or family (https://pages.odellfambly.us)"
-#USAGE flag "--target <url>" required=#true help="The pages site to migrate into, such as a new app on the Platform Instance"
-#USAGE flag "--target-token-env <name>" required=#true help="The .env.secrets name of a manage-capped token minted at <target>/tokens"
+#MISE description="Migrate one old site to its new app on the Platform Instance and verify it: sean | family [--dry-run]"
+#USAGE arg "<site>" help="sean (https://sean.celsoft.com to https://new-sean.celsoft.com) or family (https://pages.odellfambly.us to https://new-pages.odellfambly.us)"
 #USAGE flag "--dry-run" help="List what would be written, write nothing, verify nothing"
 set -euo pipefail
 
-# The site names the source; the target is always given, so no run writes to a default place. The
-# tokens are named here and read from .env.secrets by Node in its own process; none is passed or printed.
+# The site names the source, the target and the two token variables. The tokens come from the
+# environment, as the instance's token script sets them, else from .env.secrets; Node reads them in
+# its own process, and none is passed or printed.
 case "${usage_site:-${1:-}}" in
-  sean) source_url=https://sean.celsoft.com; source_token=SEAN_SITE_TOKEN ;;
-  family) source_url=https://pages.odellfambly.us; source_token=FAMILY_SITE_TOKEN ;;
+  sean)
+    source_url=https://sean.celsoft.com; source_token=SEAN_SITE_TOKEN
+    target_url=https://new-sean.celsoft.com; target_token=SEAN_TARGET_TOKEN ;;
+  family)
+    source_url=https://pages.odellfambly.us; source_token=FAMILY_SITE_TOKEN
+    target_url=https://new-pages.odellfambly.us; target_token=FAMILY_TARGET_TOKEN ;;
   *) echo "migrate-site: name a site, sean or family" >&2; exit 64 ;;
 esac
 
-args=(--source "$source_url" --token-env "$source_token" --target "$usage_target" --target-token-env "$usage_target_token_env" --rewrite-links --redirect-old-paths)
+args=(--source "$source_url" --token-env "$source_token" --target "$target_url" --target-token-env "$target_token" --rewrite-links --redirect-old-paths)
 run() { node --env-file-if-exists=.env.secrets "$@"; }
 
 if [[ "${usage_dry_run:-}" == "true" ]]; then
