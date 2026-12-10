@@ -335,7 +335,7 @@ schema, `invalidates: "all"` and the `site` access point.
   `.env.secrets` through Node's `--env-file`, into its own process. One source goes to one target; the old sites
   sean.celsoft.com and pages.odellfambly.us are never merged. `mise run migrate-site sean|family [--dry-run]`
   runs either one to its new app on the Platform Instance, https://new-sean.celsoft.com or
-  https://new-pages.odellfambly.us, with link rewrites and old-path redirects, then verifies it. Its tokens,
+  https://new-pages.odellfambly.us, with link rewrites and old-path redirects, then verifies it. A `<meta>` or `<link>` naming the site points at its old address (`--own-origin`), where it moves once migrated, never the temporary one; items are written with `overwrite`, since the source is authoritative and a cut-off run may have left them. Its tokens,
   `SEAN_SITE_TOKEN` and `SEAN_TARGET_TOKEN` (or the `FAMILY_` pair), come from the environment, where
   platform's `instance-with-tokens` script puts short-lived ones the instance vends. `--probe` writes nothing and says, for each site, who its token acts as, its cap, the site's version and how each read answers. It compares everything with what
   the target holds and writes only a difference, so it is fixed and run again rather than reset, and it deletes

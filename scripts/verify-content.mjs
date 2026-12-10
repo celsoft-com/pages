@@ -17,7 +17,7 @@ async function main() {
   // Compared modulo the migration's rewrites, which it lists, so a rewrite is the only difference allowed.
   const migrated = migratedContent(read, {
     from: options["source-origin"] ?? source.site?.url,
-    to: target.url,
+    to: options["own-origin"] ?? target.url,
     rewriteLinks: options["rewrite-links"] === true,
     keepOwnUrls: options["keep-own-urls"] === true,
   });

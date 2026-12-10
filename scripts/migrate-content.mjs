@@ -20,8 +20,9 @@
 // --rewrite-links moves internal links to the scheme this site serves, pages under /p: see
 // rewriteLinks in content-sites.mjs. It is a step of a migration, never something a transfer does.
 // The source's own absolute URLs (https://old.host/...) in pages and item fields become root-relative,
-// or point at the target in a <meta> or <link>: see rewriteOwnUrls. --keep-own-urls leaves them, and
-// --source-origin names the old address when the source is an export.
+// or point at the target in a <meta> or <link>: see rewriteOwnUrls. --own-origin names the address a
+// <meta> or <link> points at instead, the site's lasting one when the target is a temporary address.
+// --keep-own-urls leaves them, and --source-origin names the old address when the source is an export.
 //
 // What cannot move: share links, because a site keeps only a hash of each. A private path arrives
 // closed, and its links are minted again on the target.
@@ -57,7 +58,7 @@ async function main() {
   // link takes its /p form; both are listed. An export as the source names its old address with --source-origin.
   const migrated = migratedContent(content, {
     from: options["source-origin"] ?? source.site?.url,
-    to: target.url,
+    to: options["own-origin"] ?? target.url,
     rewriteLinks: options["rewrite-links"] === true,
     keepOwnUrls: options["keep-own-urls"] === true,
   });
@@ -136,10 +137,11 @@ async function main() {
       const { id, ...fields } = item;
       const was = existing.get(id);
       if (was && same(was, item)) continue;
-      await write(`${was ? "replace" : "add"} item ${collection.path}#${id}`, async () => {
-        const rev = was ? await revOf(target, collection.path, id) : undefined;
-        await target.call("put_item", { path: collection.path, id, fields, merge: false, ...(rev === undefined ? {} : { if_rev: rev }) });
-      });
+      // The source is authoritative, and an item can be there though the snapshot missed it, as after a
+      // cut-off run, so the write replaces whatever the target holds.
+      await write(`${was ? "replace" : "add"} item ${collection.path}#${id}`, () =>
+        target.call("put_item", { path: collection.path, id, fields, merge: false, overwrite: true }),
+      );
     }
     const order = collection.items.map((item) => item.id);
     const after = [...(there?.items ?? []).map((item) => item.id).filter((id) => order.includes(id))];
@@ -193,11 +195,6 @@ function withRemovals(before, after) {
   const meta = { ...after };
   for (const name of Object.keys(before ?? {})) if (!(name in after)) meta[name] = null;
   return meta;
-}
-
-async function revOf(target, path, id) {
-  const { rev } = await target.read("get_item", { path, id });
-  return rev;
 }
 
 function summary(content) {

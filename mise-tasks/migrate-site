@@ -7,6 +7,8 @@ set -euo pipefail
 
 # The site names the source, the target and the two token variables. The tokens come from the
 # environment, where platform's instance-with-tokens script puts them; none is passed or printed.
+# The target is a temporary address: the site moves to its old one after, so a <meta> or <link> naming
+# the site points at the old address (--own-origin), never the temporary one.
 case "${usage_site:-${1:-}}" in
   sean)
     source_url=https://sean.celsoft.com; source_token=SEAN_SITE_TOKEN
@@ -23,7 +25,7 @@ if [[ "${usage_probe:-}" == "true" ]]; then
   exit
 fi
 
-args=(--source "$source_url" --token-env "$source_token" --target "$target_url" --target-token-env "$target_token" --rewrite-links --redirect-old-paths)
+args=(--source "$source_url" --token-env "$source_token" --target "$target_url" --target-token-env "$target_token" --own-origin "$source_url" --rewrite-links --redirect-old-paths)
 
 if [[ "${usage_dry_run:-}" == "true" ]]; then
   node scripts/migrate-content.mjs "${args[@]}" --dry-run
