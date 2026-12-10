@@ -75,4 +75,20 @@ describe("get_site private paths", () => {
     const guest = await t.signUp("guest@example.com");
     expect(((await t.as(guest).call("get_site", {})) as { private: unknown[] }).private).toEqual([]);
   });
+
+  it("gives a read-capped token the private paths without their link counts", async () => {
+    await call("publish_page", { path: "/trip", content: "# Trip" });
+    await call("share_path", { path: "/trip", label: "Dana" });
+    const minted = await t.as(owner).fetch("/api/auth/api-key/create", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "reader", metadata: { cap: "read" } }),
+    });
+    expect(minted.status).toBe(200);
+    const { key } = (await minted.json()) as { key: string };
+    const reader = t.as({ token: key });
+    expect(await refusal(reader.call("set_site_info", { title: "Mine" }))).toMatch(/^403 /);
+    expect(((await reader.call("get_site", {})) as { private: unknown[] }).private).toEqual([{ path: "/trip" }]);
+    expect((await reader.fetch("/api/v1/get_site")).status).toBe(200);
+  });
 });

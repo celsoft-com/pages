@@ -2,7 +2,7 @@ import { endpoint } from "@celsoft/platform";
 import { z } from "zod";
 import { getInstructions, MAX_INSTRUCTIONS, saveInstructions } from "../instructions";
 import { listPages } from "../pages/service";
-import { privatePaths, sharesOf } from "../privacy";
+import { pointOf, privatePaths, sharesOf } from "../privacy";
 import { templatePath } from "../render/chrome";
 import { getSettings, saveSettings } from "../settings";
 import type { SiteSettings } from "../types";
@@ -32,7 +32,8 @@ export const siteEndpoints = {
       path: "/api/v1/get_site",
       description:
         "Return the site title, description, chrome, address, page count, and every private path with how many " +
-        "share links open it. " +
+        "share links open it. The link counts come only to a caller who may manage the path, so a read-capped " +
+        "token sees the private paths without them. " +
         "Read the chrome here before changing it with set_site_info, which replaces a field whole.",
       access: { point: site, level: "read" },
       input: z.object({}),
@@ -43,14 +44,26 @@ export const siteEndpoints = {
         url: z.string().describe("The site's own address"),
         pages: z.number().describe("How many pages are published"),
         private: z
-          .array(z.object({ path: z.string(), shares: z.number().describe("Share links that open it") }))
+          .array(
+            z.object({
+              path: z.string(),
+              shares: z
+                .number()
+                .optional()
+                .describe("Share links that open it. Left out when the caller may not manage the path."),
+            }),
+          )
           .describe("Every private path you can see, sorted. Only the owner sees them."),
       }),
     },
     async (_input, app) => {
       const [settings, pages, privates] = await Promise.all([getSettings(app), listPages(app), privatePaths(app)]);
       const privacy = await Promise.all(
-        privates.map(async (path) => ({ path, shares: (await sharesOf(app, path)).length })),
+        privates.map(async (path) =>
+          (await app.access.can(pointOf(path), "manage"))
+            ? { path, shares: (await sharesOf(app, path)).length }
+            : { path },
+        ),
       );
       return { ...describeSite(settings), url: app.env.APP_URL, pages: pages.length, private: privacy };
     },
