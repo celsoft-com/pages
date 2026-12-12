@@ -33,6 +33,12 @@ export function assetKeyFor(path: string): string {
   return encodeKey(normalizeAssetPath(path));
 }
 
+// A path's slashes become ~ in its key, so /a~b and /a/b would be one file.
+export function refuseTilde(path: string): void {
+  if (path.includes("~"))
+    throw new EndpointError(400, `${path} holds a ~, which an asset path cannot: it stands for / where files are stored.`);
+}
+
 export function assetUrlFor(asset: Asset): string {
   return `/assets/${asset.path ? asset.path.replace(/^\//, "") : asset.key}`;
 }
@@ -68,6 +74,7 @@ export async function putAsset(
 ): Promise<Asset> {
   const rooted = input.path === undefined ? null : normalizeAssetPath(input.path);
   if (rooted === "/") throw new EndpointError(400, "path must name a file, for example /gallery/images/photo.jpg");
+  if (rooted) refuseTilde(rooted);
 
   const key = rooted
     ? assetKeyFor(rooted)
@@ -95,14 +102,17 @@ export async function assetBody(app: PagesApp, key: string): Promise<ReadableStr
   return (await app.files.get(assetFile(key)))?.body ?? null;
 }
 
-// A URL under /assets/ is either a legacy hash key, stored verbatim, or a rooted path.
-// Verbatim wins so that every URL handed out before paths existed keeps resolving.
+// A URL under /assets/ is either a legacy hash key, stored verbatim, or a rooted path. A file with a
+// path answers only at that path: its key spells the path with ~ for /, and the gate checked the path
+// the URL names, so /assets/trip~note.txt must not reach /trip/note.txt past the gate on /trip.
 export async function findAsset(app: PagesApp, raw: string): Promise<Asset | null> {
   const rows = await app.db
     .select({ asset: assets.asset })
     .from(assets)
     .where(or(eq(assets.key, raw), eq(assets.key, assetKeyFor(raw))));
-  return rows.find((row) => row.asset.key === raw)?.asset ?? rows[0]?.asset ?? null;
+  const path = normalizeAssetPath(raw);
+  const found = rows.map((row) => row.asset);
+  return found.find((asset) => asset.path === path) ?? found.find((asset) => !asset.path) ?? null;
 }
 
 export async function listAssets(app: PagesApp): Promise<Asset[]> {

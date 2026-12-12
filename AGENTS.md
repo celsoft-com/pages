@@ -166,7 +166,10 @@ schema, `invalidates: "all"` and the `site` access point.
   and then the site; the platform checks the first that exists, so `/trip/day1`, `/data/trip/stops.json` and
   `/assets/trip/map.jpg` are all gated by `path:/trip` once `/trip` is private, and by the site until then. Every
   served route and every tool that names a path is gated that way, a transfer on both its source and its target,
-  so a tool refuses exactly what a reader would be refused. Never give a public path a point: a point per stored
+  so a tool refuses exactly what a reader would be refused. A file's key spells its path with `~` for `/`, so
+  `findAsset` answers a file with a path only at that path, never at its key, and an asset path holding `~` is
+  refused on upload and as a transfer target: the gate checks the path a URL names, and a second name for a
+  file would reach it past the gate on its real path. Never give a public path a point: a point per stored
   path and folder would have to be created, moved and removed by every write and transfer.
 - **A private path is a point, and the points are the record.** [privacy.ts](src/privacy.ts) closes a path by
   creating `path:<path>` with the site as parent, no inheritance and a `manage` grant to `{ owner: true }`, and

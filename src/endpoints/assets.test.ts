@@ -43,6 +43,11 @@ describe("upload_asset", () => {
     expect(await (await t.fetch(new URL(uploaded.url).pathname)).text()).toBe("JPEG");
   });
 
+  it("refuses a path holding ~, which its key spells /", async () => {
+    await expect(call("upload_asset", { file: photo(), path: "/a~b.jpg" })).rejects.toMatchObject({ status: 400 });
+    expect((await call("list_assets", {})).assets).toEqual([]);
+  });
+
   it("refuses anyone who may not write there", async () => {
     const guest = await t.signUp("guest@example.com");
     await expect(t.as(guest).call("upload_asset", { file: photo(), path: "/x.jpg" })).rejects.toMatchObject({

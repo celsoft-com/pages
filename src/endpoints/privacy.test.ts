@@ -1,5 +1,7 @@
 import { testApp } from "@celsoft/platform/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { assets } from "../schema";
+import { assetFile } from "../store";
 import app from "../worker";
 
 let t: Awaited<ReturnType<typeof testApp>>;
@@ -137,6 +139,49 @@ describe("set_privacy", () => {
     expect(await statuses()).toEqual([200, 200, 200, 200]);
     await call("set_privacy", { path: "/trip", private: true });
     expect(await statuses({ headers: { "x-access-link": tokenOf(link) } })).toEqual([404, 404, 404, 404]);
+  });
+});
+
+describe("an asset's ~ key", () => {
+  it("never reaches a private file from outside its path, with a link or after one is revoked", async () => {
+    await trip();
+    const { link } = await call("share_path", { path: "/trip", label: "Dana" });
+    const headers = { "x-access-link": tokenOf(link) };
+    expect((await t.fetch("/assets/trip~note.txt")).status).toBe(404);
+    expect((await t.fetch("/assets/trip~note.txt", { headers })).status).toBe(404);
+    expect((await t.fetch("/assets/trip/note.txt", { headers })).status).toBe(200);
+    await call("revoke_share", { path: "/trip", label: "Dana" });
+    expect((await t.fetch("/assets/trip~note.txt", { headers })).status).toBe(404);
+    expect((await t.fetch("/assets/trip/note.txt", { headers })).status).toBe(404);
+  });
+
+  it("names nothing to a transfer, so the gate it passed is the file's own", async () => {
+    await trip();
+    await call("set_privacy", { path: "/trip", private: true });
+    expect(await refusal(call("delete_asset", { path: "/trip~note.txt" }))).toMatch(/^400 No asset exists/);
+    expect(await refusal(call("move_asset", { from: "/trip~note.txt", to: "/out.txt" }))).toMatch(/^400 No asset/);
+    expect(await refusal(call("copy_asset", { from: "/trip~note.txt", to: "/out.txt" }))).toMatch(/^400 No asset/);
+    expect((await t.as(owner).fetch("/assets/trip/note.txt")).status).toBe(200);
+  });
+
+  it("still serves a file stored at a path holding ~ there, gated on that path", async () => {
+    const asset = {
+      key: "old~dir~a.txt",
+      path: "/old~dir/a.txt",
+      filename: "a.txt",
+      contentType: "text/plain",
+      size: 1,
+      createdAt: Date.now(),
+    };
+    await t.files.put(assetFile(asset.key), "a", asset.contentType);
+    await t.db.insert(assets).values({ key: asset.key, path: asset.path, asset });
+    expect(await (await t.fetch("/assets/old~dir/a.txt")).text()).toBe("a");
+    const { link } = await call("share_path", { path: "/old~dir", label: "Dana" });
+    expect((await t.fetch("/assets/old~dir/a.txt")).status).toBe(404);
+    expect((await t.fetch("/assets/old~dir~a.txt")).status).toBe(404);
+    expect((await t.fetch("/assets/old/dir/a.txt")).status).toBe(404);
+    const headers = { "x-access-link": tokenOf(link) };
+    expect((await t.fetch("/assets/old~dir/a.txt", { headers })).status).toBe(200);
   });
 });
 

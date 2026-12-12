@@ -235,3 +235,13 @@ describe("an asset whose bytes are gone", () => {
     expect((await call("list_assets", {})).assets).toEqual([]);
   });
 });
+
+describe("an asset target holding ~", () => {
+  it("is refused, by a bundle as by an asset, and nothing moves", async () => {
+    await call("upload_asset", { path: "/trip/a.txt", file: new File(["a"], "a.txt", { type: "text/plain" }) });
+    expect(await refusal(call("move_asset", { from: "/trip/a.txt", to: "/x~a.txt" }))).toMatch(/^400 .*~/);
+    expect(await refusal(call("copy_asset", { from: "/trip/a.txt", to: "/x~a.txt" }))).toMatch(/^400 .*~/);
+    expect(await refusal(call("move_bundle", { from: "/trip", to: "/x~y", confirm: true }))).toMatch(/^400 .*~/);
+    expect((await call("list_assets", {})).assets).toMatchObject([{ path: "/trip/a.txt" }]);
+  });
+});

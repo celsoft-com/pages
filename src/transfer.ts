@@ -1,5 +1,14 @@
 import { EndpointError } from "@celsoft/platform";
-import { assetBody, assetKeyFor, getAsset, listAssets, removeAsset, restoreAssetRow, writeAsset } from "./assets/service";
+import {
+  assetBody,
+  assetKeyFor,
+  getAsset,
+  listAssets,
+  refuseTilde,
+  removeAsset,
+  restoreAssetRow,
+  writeAsset,
+} from "./assets/service";
 import { contains, segmentsOf } from "./bundle";
 import {
   getCollection,
@@ -168,6 +177,7 @@ export async function planTransfer(
     for (const page of sources.pages) targets.set(`page${page.path}`, retarget(page.path, from, to));
     for (const c of sources.collections) targets.set(`collection${c.path}`, retarget(c.path, from, to));
     for (const a of sources.assets) if (a.path) targets.set(`asset${a.path}`, retarget(a.path, from, to));
+    for (const [key, target] of targets) if (key.startsWith("asset")) refuseTilde(target);
   }
 
   if (input.ifRev !== undefined) {
