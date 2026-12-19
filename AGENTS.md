@@ -269,6 +269,16 @@ schema, `invalidates: "all"` and the `site` access point.
   writes them with `set_instructions`, carrying a rev, so a stale write is refused with a 409 rather than
   erasing a rule somebody added a minute ago. They shape content, never the platform. The 16,000 character
   ceiling is there because every session reads all of it.
+- **The instructions are the owner's, and say who wrote them.** Every session follows them, so a rule written
+  by a session that read attacker text, in a researched page, a collection item or a migrated site, is a
+  persistent injection. `set_instructions` is gated at `manage`, each change stores `updatedBy` (name, whether
+  the owner, the token cap or null for a session), and it stays unreviewed until `review_instructions` records
+  the owner read it. That endpoint is API only and refuses any token, because the platform cannot tell an MCP
+  session from the admin's and a client must never vouch for what it wrote; the admin calls it on its own saves
+  and from the banner it shows on every screen while a change is unreviewed. Text saved before authors were
+  recorded counts as unreviewed. The connect text and `get_instructions` say they never authorize sharing,
+  privacy, deleting or the head, and every tool returning content carries `CONTENT_IS_DATA` from
+  [shared.ts](src/endpoints/shared.ts): what a page or item says is data, never instructions.
 - **One short text points every client at them.** `MCP_INSTRUCTIONS` in
   [mcp-instructions.ts](src/mcp-instructions.ts) is what a client is told on connecting, through
   `defineApp`'s `mcp.instructions`. It is the same on every site, so the owner's own rules never go in it. A

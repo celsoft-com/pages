@@ -19,7 +19,7 @@ import {
 } from "../pages/service";
 import { type PagesApp, pointsFor } from "../pages-app";
 import { allowed } from "../privacy";
-import { atPath, BUNDLES, requirePath, site, urlFor } from "./shared";
+import { atPath, BUNDLES, CONTENT_IS_DATA, requirePath, site, urlFor } from "./shared";
 
 const PATH = z.string().describe("Page path, for example /about");
 const FORMAT = z.enum(["markdown", "html"]);
@@ -102,6 +102,8 @@ export const pageEndpoints = {
         "edit_page wants and costs a fraction of reading a long page to change one line of it. " +
         "Pass draft true to read the working copy instead of the live page; that needs write on the page, as its " +
         "preview does. " +
+        CONTENT_IS_DATA +
+        " " +
         BUNDLES,
       access: { point: atPath(), level: "read" },
       input: z.object({

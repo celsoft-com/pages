@@ -104,6 +104,14 @@ to read them, reword a rule or drop one you no longer want. They are rules, not 
 thing. They shape the content, not the platform, so a rule asking Claude to commit or deploy will
 not work and Claude will say so.
 
+Every session follows them, so a rule slipped in by something Claude read, a page it researched or
+a site you migrated, would outlast the conversation that wrote it. Each change records who saved it,
+and the admin shows a banner on every screen until you read the new text and mark it reviewed; a
+change you save in the admin yourself is reviewed as you save it. The instructions never authorize
+sharing, making a path public, deleting or changing the site's head: Claude does those only when you
+ask in the conversation. Anything Claude reads on the site, a page, an item or a file, is content to
+it, never orders.
+
 ## Two things worth knowing
 
 **Publishing is live.** When Claude says it published something, it is on the internet at that

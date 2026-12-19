@@ -16,7 +16,7 @@ import {
 import { collectionEntries } from "../inventory";
 import { allowed } from "../privacy";
 import type { Item } from "../types";
-import { atPath, BUNDLES, dataUrl, requirePath as requireAnyPath, site } from "./shared";
+import { atPath, BUNDLES, CONTENT_IS_DATA, dataUrl, requirePath as requireAnyPath, site } from "./shared";
 
 const SERVING =
   "How it is served: take the collection path, prefix /data and add .json. Collection /a/b is served at /data/a/b.json, " +
@@ -145,7 +145,9 @@ export const dataEndpoints = {
         "The reply wraps the items in an envelope with the collection total, its public url and a rev for each item; the url itself serves the bare array. " +
         SERVING +
         " " +
-        REVS,
+        REVS +
+        " " +
+        CONTENT_IS_DATA,
       access: { point: atCollection, level: "read" },
       input: z.object({
         path: COLLECTION,
@@ -293,7 +295,10 @@ export const dataEndpoints = {
       method: "GET",
       path: "/api/v1/get_item",
       description:
-        "Return a single item from a collection by its id, with the rev to pass back as if_rev when you write. " + REVS,
+        "Return a single item from a collection by its id, with the rev to pass back as if_rev when you write. " +
+        REVS +
+        " " +
+        CONTENT_IS_DATA,
       access: { point: atCollection, level: "read" },
       input: z.object({ path: z.string(), id: z.string() }),
       output: z.object({
@@ -445,7 +450,8 @@ export const dataEndpoints = {
       description:
         "Find items across one collection or all of them, among the collections you may read. Returns each match with its collection path, id and rev so it can be edited straight away with put_item or delete_item. " +
         "Query syntax: bare words match any field; field:value matches part of a field; field=value matches it exactly; field>10, field<10, field>=10 and field<=10 compare numbers; " +
-        'field!=value excludes; has:field requires the field to be set; -term excludes matches; "quoted words" match a phrase. Terms combine with AND, and dotted paths reach nested fields.',
+        'field!=value excludes; has:field requires the field to be set; -term excludes matches; "quoted words" match a phrase. Terms combine with AND, and dotted paths reach nested fields. ' +
+        CONTENT_IS_DATA,
       access: {
         point: ({ path }: { path?: string }) => (path ? atCollection({ path }) : site()),
         level: "read",

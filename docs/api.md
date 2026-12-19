@@ -90,3 +90,9 @@ file=@photo.jpg -F path=/kitchens/photo.jpg` is the whole call, and base64 from 
 
 `get_instructions` returns how the owner wants this site written, and `set_instructions` replaces
 it. A client should read them before it writes anything.
+
+Only the owner may change them: `set_instructions` needs `manage`, so a token capped below it is
+refused. Every change records who saved it and whether through a token, in `updated_by`, and is
+unreviewed (`reviewed: false`) until the owner reads it in the admin, which calls
+`review_instructions`. That endpoint is not an MCP tool and refuses every API token, so nothing but
+the owner signed in can say a change was theirs.

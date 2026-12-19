@@ -176,6 +176,7 @@ async function main() {
     await write("instructions", async () => {
       const { rev } = await target.read("get_instructions");
       await target.call("set_instructions", { text: content.instructions, ...(rev > 0 ? { if_rev: rev } : {}) });
+      notes.push("instructions written: the owner reviews them in the target's admin before trusting them");
     });
 
   const changed = Object.fromEntries(Object.entries(content.site).filter(([key, value]) => current.site[key] !== value));

@@ -4,7 +4,8 @@
 import { assetsView } from "./assets.js";
 import { collectionView, collectionsView } from "./data.js";
 import { moveView, pageView, pagesView } from "./pages.js";
-import { instructionsView, settingsView } from "./settings.js";
+import { instructionsView, settingsView, unreviewedBanner } from "./settings.js";
+import { call } from "../.platform/client";
 import { $, attempt, button, el, flash, link, panel, routeOf, text } from "./ui.js";
 
 let session = null;
@@ -80,7 +81,11 @@ export async function render() {
   const view = VIEWS[path];
   if (!view) return main.replaceChildren(panel(text("h1", "Not found"), el("p", {}, "Nothing here. ", link("Back to pages", "#/"))));
   try {
-    main.replaceChildren(await view(params));
+    const [content, instructions] = await Promise.all([
+      view(params),
+      path === "/instructions" ? null : call("get_instructions", {}),
+    ]);
+    main.replaceChildren(...[instructions && unreviewedBanner(instructions, false), content].filter(Boolean));
   } catch (error) {
     main.replaceChildren(panel(text("h1", "Something went wrong"), text("p", error.message)));
   }
