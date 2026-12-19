@@ -14,6 +14,14 @@ export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex"
 
 export class SiteError extends Error {}
 
+// A source that names no private paths cannot be told from one that keeps none, and copying it as
+// none would publish what it kept closed, so it is refused.
+export function privateList(content, source) {
+  if (!Array.isArray(content.private))
+    throw new SiteError(`${source} names no private paths, so its private content would arrive public; refusing to read it`);
+  return content.private;
+}
+
 // One site over its REST API. The current API reads with GET and writes with POST; the API before the
 // platform took every call as a POST, which `legacy` selects, found by the absence of an API document.
 export class Site {
@@ -122,7 +130,7 @@ export class Site {
     return {
       site: { title: site.title, description: site.description, head: site.head, header: site.header, footer: site.footer, theme: site.theme },
       instructions: instructions.text,
-      private: (site.private ?? []).map((entry) => entry.path),
+      private: privateList(site, `get_site on ${this.url}`).map((entry) => entry.path),
       pages: fullPages,
       collections: fullCollections,
       assets: fullAssets,
@@ -160,6 +168,7 @@ const assetFile = (dir, asset) => join(dir, "assets", asset.path ? asset.path.re
 
 export async function readExport(dir) {
   const content = JSON.parse(await readFile(join(dir, "content.json"), "utf8"));
+  privateList(content, join(dir, "content.json"));
   for (const asset of content.assets) asset.bytes = await readFile(assetFile(dir, asset));
   return content;
 }

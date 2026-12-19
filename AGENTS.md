@@ -32,6 +32,8 @@ work and the tasks call them, so there is one definition of each command.
 Tests run the platform's real runtime through `testApp` from `@celsoft/platform/testing`, on a
 local Postgres from the `embedded-postgres` dev dependency, with files in memory. Never build a
 fake `app`.
+The scripts under [scripts/](scripts) have their tests beside them as `*.test.mjs`, which stub
+`fetch` for the site they would call.
 
 ## Deploys
 
