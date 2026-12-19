@@ -39,6 +39,12 @@ export function refuseTilde(path: string): void {
     throw new EndpointError(400, `${path} holds a ~, which an asset path cannot: it stands for / where files are stored.`);
 }
 
+// A filename is a name, never a path: an export writes it to disk, so a / or \ there could climb out.
+function refuseFilename(filename: string): void {
+  if (/[/\\\u0000-\u001f\u007f]/.test(filename) || filename === "." || filename === "..")
+    throw new EndpointError(400, `${JSON.stringify(filename)} is not a filename: it may hold no slash or control character.`);
+}
+
 export function assetUrlFor(asset: Asset): string {
   return `/assets/${asset.path ? asset.path.replace(/^\//, "") : asset.key}`;
 }
@@ -75,6 +81,7 @@ export async function putAsset(
   const rooted = input.path === undefined ? null : normalizeAssetPath(input.path);
   if (rooted === "/") throw new EndpointError(400, "path must name a file, for example /gallery/images/photo.jpg");
   if (rooted) refuseTilde(rooted);
+  refuseFilename(input.filename);
 
   const key = rooted
     ? assetKeyFor(rooted)

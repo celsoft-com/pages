@@ -48,6 +48,14 @@ describe("upload_asset", () => {
     expect((await call("list_assets", {})).assets).toEqual([]);
   });
 
+  it("refuses a filename holding a slash or a control character", async () => {
+    for (const name of ["a/../../../../.zshenv", "a\\b.jpg", "a\nb.jpg", ".."])
+      await expect(call("upload_asset", { file: new File(["x"], name, { type: "text/plain" }) })).rejects.toMatchObject({
+        status: 400,
+      });
+    expect((await call("list_assets", {})).assets).toEqual([]);
+  });
+
   it("refuses anyone who may not write there", async () => {
     const guest = await t.signUp("guest@example.com");
     await expect(t.as(guest).call("upload_asset", { file: photo(), path: "/x.jpg" })).rejects.toMatchObject({

@@ -5,7 +5,7 @@
 // export directory: content.json beside the asset files, which `migrate-content.mjs --export` writes.
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 
 // Cloudflare refuses a client that names no user agent of its own.
 const USER_AGENT = "pages-migrate/1";
@@ -22,16 +22,38 @@ export function privateList(content, source) {
   return content.private;
 }
 
+// A token goes only over https, or over http to this machine itself, where nothing on the wire can read it.
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+function siteUrl(name) {
+  let url;
+  try {
+    url = new URL(name);
+  } catch {
+    throw new SiteError(`${name} is not a site URL.`);
+  }
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && LOOPBACK.has(url.hostname)))
+    throw new SiteError(`${name} must be an https:// address, so its token never crosses the network in the clear.`);
+  return name.replace(/\/+$/, "");
+}
+
+// A filename is only ever a name: no folder of its own, whatever a site reports.
+const plainName = (filename) => basename(String(filename));
+
 // One site over its REST API. The current API reads with GET and writes with POST; the API before the
 // platform took every call as a POST, which `legacy` selects, found by the absence of an API document.
 export class Site {
   constructor(url, token) {
-    this.url = url.replace(/\/+$/, "");
+    this.url = siteUrl(url);
     this.token = token;
   }
 
   headers(extra = {}) {
     return { authorization: `Bearer ${this.token}`, "user-agent": USER_AGENT, ...extra };
+  }
+
+  // The token goes only to the site's own origin; a URL a listing names elsewhere is fetched without it.
+  headersFor(url) {
+    return url.origin === new URL(this.url).origin ? this.headers() : { "user-agent": USER_AGENT };
   }
 
   async detect() {
@@ -70,8 +92,8 @@ export class Site {
 
   // A file's bytes and the type the site serves it with, which is what its upload recorded.
   async file(url) {
-    const absolute = url.startsWith("http") ? url : `${this.url}${url}`;
-    const response = await fetch(absolute, { headers: this.headers() });
+    const absolute = new URL(url, `${this.url}/`);
+    const response = await fetch(absolute, { headers: this.headersFor(absolute) });
     if (!response.ok) throw new SiteError(`GET ${absolute}: ${response.status}`);
     const type = (response.headers.get("content-type") ?? "").split(";")[0].trim();
     return { bytes: Buffer.from(await response.arrayBuffer()), type };
@@ -124,7 +146,8 @@ export class Site {
     const fullAssets = [];
     for (const asset of assets) {
       const { bytes, type } = await this.file(asset.url);
-      fullAssets.push({ path: asset.path ?? null, filename: asset.filename, contentType: type || contentTypeOf(asset.filename), bytes });
+      const filename = plainName(asset.filename);
+      fullAssets.push({ path: asset.path ?? null, filename, contentType: type || contentTypeOf(filename), bytes });
     }
 
     return {
@@ -163,24 +186,31 @@ export function contentTypeOf(filename) {
 }
 
 // An export directory: content.json holds everything but the asset bytes, which sit beside it under
-// assets/ at their own paths, or under assets/_hash/ for a file stored with no path.
-const assetFile = (dir, asset) => join(dir, "assets", asset.path ? asset.path.replace(/^\//, "") : `_hash/${asset.sha256}-${asset.filename}`);
+// assets/ at their own paths, or under assets/_hash/ for a file stored with no path. Neither a site's
+// listing nor a content.json is trusted to keep a file inside assets/, so each is checked.
+function assetFile(dir, asset) {
+  const root = resolve(dir, "assets");
+  const file = resolve(root, asset.path ? String(asset.path).replace(/^\/+/, "") : `_hash/${asset.sha256}-${plainName(asset.filename)}`);
+  if (!file.startsWith(`${root}${sep}`)) throw new SiteError(`asset ${asset.path ?? asset.filename} would sit outside ${root}`);
+  return file;
+}
 
 export async function readExport(dir) {
   const content = JSON.parse(await readFile(join(dir, "content.json"), "utf8"));
   privateList(content, join(dir, "content.json"));
-  for (const asset of content.assets) asset.bytes = await readFile(assetFile(dir, asset));
+  for (const asset of content.assets) {
+    asset.bytes = await readFile(assetFile(dir, asset));
+    asset.filename = plainName(asset.filename);
+  }
   return content;
 }
 
 export async function writeExport(dir, snapshot) {
-  const assets = [];
-  for (const asset of snapshot.assets) {
-    const entry = { path: asset.path, filename: asset.filename, contentType: asset.contentType, sha256: sha256(asset.bytes) };
-    const file = assetFile(dir, entry);
+  const assets = snapshot.assets.map((asset) => ({ path: asset.path, filename: plainName(asset.filename), contentType: asset.contentType, sha256: sha256(asset.bytes) }));
+  const files = assets.map((entry) => assetFile(dir, entry));
+  for (const [i, file] of files.entries()) {
     await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, asset.bytes);
-    assets.push(entry);
+    await writeFile(file, snapshot.assets[i].bytes);
   }
   await writeFile(join(dir, "content.json"), `${JSON.stringify({ ...snapshot, assets }, null, 2)}\n`);
 }
@@ -195,7 +225,7 @@ function tokenFrom(envName, role) {
 
 // A source is a site URL, read with the token in tokenEnv, or an export directory.
 export async function openSource(name, tokenEnv) {
-  if (/^https?:\/\//.test(name)) {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(name)) {
     const site = new Site(name, tokenFrom(tokenEnv, "source"));
     return { label: name, site, read: () => site.snapshot() };
   }
@@ -203,7 +233,7 @@ export async function openSource(name, tokenEnv) {
 }
 
 export function openTarget(name, tokenEnv) {
-  if (!/^https?:\/\//.test(name ?? "")) throw new SiteError("--target must be a site URL.");
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(name ?? "")) throw new SiteError("--target must be a site URL.");
   return new Site(name, tokenFrom(tokenEnv, "target"));
 }
 
