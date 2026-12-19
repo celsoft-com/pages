@@ -337,7 +337,11 @@ schema, `invalidates: "all"` and the `site` access point.
   [--target-token-env NAME] [--dry-run]`, the source a site URL read with the token in the named variable or an
   export directory, the target a URL written with a manage-capped token, `TARGET_TOKEN` unless named. A token is
   only ever named, never passed or printed: the task loads `.env.secrets` through Node's
-  `--env-file`, into its own process. One source goes to one target, never merged. `--own-origin <url>` points a `<meta>` or `<link>` naming
+  `--env-file`, into its own process. A site URL must be https (plain http only to this machine), and a
+  token goes only to its own site's origin: an asset URL elsewhere is fetched without it. An export
+  keeps every file inside its `assets/` folder and refuses one that would land outside, whether a site's
+  listing or a `content.json` names it, and `upload_asset` refuses a filename with a slash or control
+  character. One source goes to one target, never merged. `--own-origin <url>` points a `<meta>` or `<link>` naming
   the site at its lasting address when the target is a temporary one, and items are written with `overwrite`,
   since the source is authoritative and a cut-off run may have left them. It compares everything with what
   the target holds and writes only a difference, so it is fixed and run again rather than reset, and it deletes
