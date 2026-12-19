@@ -336,3 +336,65 @@ describe("listings", () => {
     expect(body).not.toContain("/other/page");
   });
 });
+
+describe("a signed-in account that is not the owner", () => {
+  async function guestOfPrivateTrip() {
+    await trip();
+    await call("update_page", { path: "/trip", content: "# Draft", draft: true });
+    await call("update_page", { path: "/tripwire", content: "# Wire draft", draft: true });
+    await call("set_privacy", { path: "/trip", private: true });
+    const guest = await t.signUp("guest@example.com");
+    return (name: string, input: Record<string, unknown> = {}) => t.as(guest).call(name, input) as Promise<any>;
+  }
+
+  const paths = (list: { path?: string }[]) => list.map((entry) => entry.path);
+
+  it("sees nothing under a private path in any listing", async () => {
+    const as = await guestOfPrivateTrip();
+    expect(paths((await as("list_pages")).pages)).toEqual(["/tripwire"]);
+    expect(paths((await as("list_collections")).collections)).toEqual([]);
+    expect(paths((await as("list_assets")).assets)).toEqual([]);
+    expect((await as("get_site")).pages).toBe(1);
+    expect((await call("get_site", {})).pages).toBe(3);
+  });
+
+  it("finds nothing in a private collection, across the site or by naming it", async () => {
+    const as = await guestOfPrivateTrip();
+    expect(await as("search_items", { query: "louvre" })).toMatchObject({ total: 0, matches: [] });
+    expect(await refusal(as("search_items", { query: "louvre", path: "/trip/stops" }))).toMatch(/^404/);
+    expect((await call("search_items", { query: "louvre" })).total).toBe(1);
+  });
+
+  it("sees nothing private inside a public bundle", async () => {
+    const as = await guestOfPrivateTrip();
+    await call("publish_page", { path: "/notes", content: "# Notes" });
+    await call("publish_page", { path: "/notes/secret", content: "# Secret" });
+    await call("put_item", { path: "/notes/secret/list", id: "a", fields: {} });
+    await call("set_privacy", { path: "/notes/secret", private: true });
+    expect(await as("list_bundle", { path: "/notes" })).toMatchObject({
+      pages: [{ path: "/notes" }],
+      collections: [],
+      assets: [],
+    });
+    expect(await refusal(as("list_bundle", { path: "/trip" }))).toMatch(/^404/);
+  });
+
+  it("never reads or learns of a working copy", async () => {
+    const as = await guestOfPrivateTrip();
+    expect(await refusal(as("get_page", { path: "/trip", draft: true }))).toMatch(/^404/);
+    expect(await refusal(as("get_page", { path: "/tripwire", draft: true }))).toMatch(/^404/);
+    expect(await as("get_page", { path: "/tripwire" })).toMatchObject({ content: "# Tripwire", has_draft: false });
+    expect((await as("list_pages")).pages[0].has_draft).toBe(false);
+    expect(await call("get_page", { path: "/tripwire", draft: true })).toMatchObject({ content: "# Wire draft" });
+    expect((await call("list_pages", {})).pages.find((p: { path: string }) => p.path === "/tripwire").has_draft).toBe(
+      true,
+    );
+  });
+
+  it("is refused the tools that are for writing the site", async () => {
+    const as = await guestOfPrivateTrip();
+    for (const name of ["get_instructions", "check_links", "list_redirects"])
+      expect(await refusal(as(name)), name).toMatch(/^404/);
+    expect(await refusal(as("geocode", { query: "Paris" }))).toMatch(/^404/);
+  });
+});

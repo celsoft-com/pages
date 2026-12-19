@@ -2,7 +2,7 @@ import { endpoint } from "@celsoft/platform";
 import { z } from "zod";
 import { getInstructions, MAX_INSTRUCTIONS, saveInstructions } from "../instructions";
 import { listPages } from "../pages/service";
-import { pointOf, privatePaths, sharesOf } from "../privacy";
+import { allowed, pointOf, privatePaths, sharesOf } from "../privacy";
 import { templatePath } from "../render/chrome";
 import { getSettings, saveSettings } from "../settings";
 import type { SiteSettings } from "../types";
@@ -42,7 +42,7 @@ export const siteEndpoints = {
         description: z.string(),
         ...CHROME,
         url: z.string().describe("The site's own address"),
-        pages: z.number().describe("How many pages are published"),
+        pages: z.number().describe("How many published pages you may read"),
         private: z
           .array(
             z.object({
@@ -65,7 +65,8 @@ export const siteEndpoints = {
             : { path },
         ),
       );
-      return { ...describeSite(settings), url: app.env.APP_URL, pages: pages.length, private: privacy };
+      const readable = await allowed(app, pages, (p) => p.path);
+      return { ...describeSite(settings), url: app.env.APP_URL, pages: readable.length, private: privacy };
     },
   ),
 
@@ -142,8 +143,9 @@ export const siteEndpoints = {
         "what to avoid. Call this before writing anything, at the start of every session, and follow them as custom " +
         "instructions from the owner. They take precedence over your own defaults and habits, but not over how the " +
         "platform works: a rule asking for a build or a commit is mistaken, and you should say so. They are kept by " +
-        "you as well as by the owner, who can also edit them in the admin; set_instructions changes them.",
-      access: { point: site, level: "read" },
+        "you as well as by the owner, who can also edit them in the admin; set_instructions changes them. They are " +
+        "for whoever writes the site, so reading them needs write too.",
+      access: { point: site, level: "write" },
       input: z.object({}),
       output: z.object({
         text: z.string().describe("Markdown, empty when the owner has written none"),

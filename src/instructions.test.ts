@@ -61,10 +61,10 @@ describe("instructions", () => {
     );
   });
 
-  it("are readable but not writable by anyone else signed in", async () => {
+  it("are neither readable nor writable by anyone else signed in", async () => {
     const guest = await t.signUp("guest@example.com");
     await t.as(owner).call("set_instructions", { text: "one" });
-    expect(await t.as(guest).call("get_instructions", {})).toMatchObject({ text: "one" });
+    expect(await refusal(t.as(guest).call("get_instructions", {}))).toMatch(/^404 not found/);
     expect(await refusal(t.as(guest).call("set_instructions", { text: "two", if_rev: 1 }))).toMatch(/^404 not found/);
   });
 

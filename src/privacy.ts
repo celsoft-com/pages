@@ -1,4 +1,4 @@
-import { EndpointError } from "@celsoft/platform";
+import { EndpointError, type Level } from "@celsoft/platform";
 import { contains } from "./bundle";
 import { type PagesApp, pointsFor, SITE_POINT } from "./pages-app";
 
@@ -123,9 +123,26 @@ export async function revokeShares(
 // What everyone may read, in order: each path is checked at the first existing point of its chain,
 // as a visitor's request is. A listing served to every visitor is one copy, so it can only ever show
 // what a stranger may see; a link holder reaches their page by the link.
-export async function publicOnly<T>(app: PagesApp, items: readonly T[], pathOf: (item: T) => string): Promise<T[]> {
+export const publicOnly = <T>(app: PagesApp, items: readonly T[], pathOf: (item: T) => string): Promise<T[]> =>
+  keep(app.access.asEveryone(), items, pathOf, "read");
+
+// What this caller may reach at a level, each path checked as a tool naming it would be. A tool listing the
+// site answers through this, so it never names a private path to an account that could not open it.
+export const allowed = <T>(
+  app: PagesApp,
+  items: readonly T[],
+  pathOf: (item: T) => string,
+  level: Level = "read",
+): Promise<T[]> => keep(app.access, items, pathOf, level);
+
+async function keep<T>(
+  access: PagesApp["access"],
+  items: readonly T[],
+  pathOf: (item: T) => string,
+  level: Level,
+): Promise<T[]> {
   const entries = items.map((item) => pointsFor(pathOf(item)));
-  const kept = new Set(await app.access.asEveryone().filter(entries, "read"));
+  const kept = new Set(await access.filter(entries, level));
   return items.filter((_, i) => kept.has(entries[i]));
 }
 

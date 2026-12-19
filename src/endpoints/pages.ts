@@ -17,7 +17,8 @@ import {
   validateMeta,
   workingCopy,
 } from "../pages/service";
-import type { PagesApp } from "../pages-app";
+import { type PagesApp, pointsFor } from "../pages-app";
+import { allowed } from "../privacy";
 import { atPath, BUNDLES, requirePath, site, urlFor } from "./shared";
 
 const PATH = z.string().describe("Page path, for example /about");
@@ -50,7 +51,10 @@ export const pageEndpoints = {
       serve: ["api", "mcp"],
       method: "GET",
       path: "/api/v1/list_pages",
-      description: "List every page published on this site. " + BUNDLES,
+      description:
+        "List every page published on this site that you may read: a private path's pages are listed only to " +
+        "whoever may open them. " +
+        BUNDLES,
       access: { point: site, level: "read" },
       input: z.object({}),
       output: z.object({
@@ -60,22 +64,31 @@ export const pageEndpoints = {
             title: z.string(),
             format: FORMAT.describe("markdown or html"),
             meta: PAGE_META,
-            has_draft: z.boolean().describe("An unpublished working copy exists. Readers still see the live page."),
+            has_draft: z
+              .boolean()
+              .describe(
+                "An unpublished working copy exists. Readers still see the live page. Always false to a caller who " +
+                  "may not write the page.",
+              ),
             url: z.string().describe("Where a browser reads it"),
           }),
         ),
       }),
     },
-    async (_input, app) => ({
-      pages: (await listPages(app)).map((p) => ({
-        path: p.path,
-        title: p.title,
-        format: p.contentType,
-        meta: p.meta,
-        has_draft: p.hasDraft,
-        url: urlFor(app, p.path),
-      })),
-    }),
+    async (_input, app) => {
+      const pages = await allowed(app, await listPages(app), (p) => p.path);
+      const writable = new Set(await allowed(app, pages, (p) => p.path, "write"));
+      return {
+        pages: pages.map((p) => ({
+          path: p.path,
+          title: p.title,
+          format: p.contentType,
+          meta: p.meta,
+          has_draft: p.hasDraft && writable.has(p),
+          url: urlFor(app, p.path),
+        })),
+      };
+    },
   ),
 
   get_page: endpoint(
@@ -87,7 +100,8 @@ export const pageEndpoints = {
         "Return the stored source of one page so it can be edited. Pass find, or offset and limit, to read only the " +
         "part you are working on: the reply is then numbered lines rather than the whole document, which is what " +
         "edit_page wants and costs a fraction of reading a long page to change one line of it. " +
-        "Pass draft true to read the working copy instead of the live page. " +
+        "Pass draft true to read the working copy instead of the live page; that needs write on the page, as its " +
+        "preview does. " +
         BUNDLES,
       access: { point: atPath(), level: "read" },
       input: z.object({
@@ -95,7 +109,10 @@ export const pageEndpoints = {
         draft: z
           .boolean()
           .optional()
-          .describe("Read the unpublished working copy rather than what readers see. Refused when there is none."),
+          .describe(
+            "Read the unpublished working copy rather than what readers see. Refused when there is none, and to a " +
+              "caller who may not write the page.",
+          ),
         find: z.string().optional().describe("Return only lines containing this text, ignoring case"),
         offset: z.number().optional().describe("First line to return, 1 based. Ignored when find is given."),
         limit: z.number().optional().describe("Maximum lines to return. Defaults to 200, which is also the cap."),
@@ -107,7 +124,7 @@ export const pageEndpoints = {
             title: z.string(),
             format: FORMAT.describe("markdown or html"),
             meta: PAGE_META,
-            has_draft: z.boolean().describe("An unpublished working copy exists"),
+            has_draft: z.boolean().describe("An unpublished working copy exists and you may write the page"),
             content: z.string().describe("The stored source, byte for byte"),
           })
           .describe("The whole page, when nothing narrowed the read"),
@@ -117,7 +134,7 @@ export const pageEndpoints = {
             title: z.string(),
             format: FORMAT.describe("markdown or html"),
             meta: PAGE_META,
-            has_draft: z.boolean().describe("An unpublished working copy exists"),
+            has_draft: z.boolean().describe("An unpublished working copy exists and you may write the page"),
             total: z.number().describe("Lines in the whole page"),
             more: z.number().describe("Matching lines beyond the ones returned"),
             lines: z.array(z.object({ line: z.number().describe("1 based"), text: z.string() })),
@@ -127,6 +144,9 @@ export const pageEndpoints = {
     },
     async ({ path: raw, draft, find, offset, limit }, app) => {
       const path = requirePath(raw);
+      // A working copy is unpublished work: to anyone who may not write the page it does not exist, as at /preview.
+      if (draft) await app.access.require(pointsFor(path), "write");
+      const writer = draft || (await app.access.filter([pointsFor(path)], "write")).length > 0;
       const stored = await getPage(app, path);
       if (!stored) throw new EndpointError(400, noPageAt(path));
       if (draft && !stored.draft)
@@ -137,7 +157,7 @@ export const pageEndpoints = {
         title: page.title,
         format: page.contentType,
         meta: page.meta,
-        has_draft: stored.draft !== null,
+        has_draft: writer && stored.draft !== null,
       };
       if (find === undefined && offset === undefined && limit === undefined) return { ...head, content: page.body };
       const slice = slicePage(page, { find, offset, limit });
@@ -393,8 +413,9 @@ export const pageEndpoints = {
         "only, stored templates included. A URL a template, a script or a fetch assembles from pieces is not seen, " +
         "so an empty result means none of the links it found are broken, not that the site has none; the reply says " +
         "how many it checked. Run it after any move or delete: nothing else checks links, and a broken one shows " +
-        "nowhere until somebody clicks it.",
-      access: { point: site, level: "read" },
+        "nowhere until somebody clicks it. It reads every page, private ones included, so it is for whoever may " +
+        "write the site.",
+      access: { point: site, level: "write" },
       input: z.object({}),
       output: z.union([
         z

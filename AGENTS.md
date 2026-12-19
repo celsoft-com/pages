@@ -197,6 +197,14 @@ schema, `invalidates: "all"` and the `site` access point.
   copy per URL, since everyone the gate admits sees the same page, and privacy never nests, so nothing under
   the scope sits behind another gate. A transfer that carries a resource across the edge of a private path reports
   it in `privacy_changes`, because the dangerous direction, private to public, is otherwise silent.
+- **A tool answers a signed-in account as the gate would.** Anyone invited holds `read` on the site, so a tool
+  gated at the site checks each path it returns itself: `list_pages`, `list_collections`, `list_assets`,
+  `list_bundle`, `search_items` and `get_site`'s page count pass what they found through `allowed` in
+  [privacy.ts](src/privacy.ts), the caller's own access checked on each path's point chain in one query, so they
+  never name what the caller could not open. A tool for writing the site is gated at `write` even when it only
+  reads: a working copy (`get_page` with `draft`, and `has_draft`, which is false to a reader, as `/preview` is a
+  404), `get_instructions`, `check_links` and `list_redirects` name private and unpublished work, and `geocode`
+  calls out on the site's account. A new site-level tool that returns paths owes the same filter.
 - **Bytes leave by HTTP, never through a tool.** A tool result is text in the calling agent's context, so an
   asset's bytes never come back that way: `/assets/<path>` is the only way to read one, and `list_assets` hands
   out the URLs. `upload_asset` is the one tool taking bytes in, through the platform's `upload()` input field:
@@ -334,8 +342,8 @@ schema, `invalidates: "all"` and the `site` access point.
 - **Content moves between sites through their APIs, idempotently.** [migrate-content.mjs](scripts/migrate-content.mjs)
   copies a site's pages and drafts, collections with their order and references, assets, instructions, settings
   and private paths onto another site: `mise run migrate --source <url|dir> --token-env NAME --target <url>
-  [--target-token-env NAME] [--dry-run]`, the source a site URL read with the token in the named variable or an
-  export directory, the target a URL written with a manage-capped token, `TARGET_TOKEN` unless named. A token is
+  [--target-token-env NAME] [--dry-run]`, the source a site URL read with a write-capped token in the named
+  variable, since drafts and the instructions are a writer's, or an export directory, the target a URL written with a manage-capped token, `TARGET_TOKEN` unless named. A token is
   only ever named, never passed or printed: the task loads `.env.secrets` through Node's
   `--env-file`, into its own process. A site URL must be https (plain http only to this machine), and a
   token goes only to its own site's origin: an asset URL elsewhere is fetched without it. An export

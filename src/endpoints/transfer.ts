@@ -4,6 +4,7 @@ import { bundleContents, ROOT_IS_NOT_A_BUNDLE } from "../inventory";
 import { getPage } from "../pages/service";
 import { pageHref } from "../pages/path";
 import { type PagesApp, pointsFor } from "../pages-app";
+import { allowed } from "../privacy";
 import {
   type Kind,
   normalizeFor,
@@ -234,8 +235,8 @@ export const transferEndpoints = {
       method: "GET",
       path: "/api/v1/list_bundle",
       description:
-        "List every page, collection and asset at or under one path, including deeper pages and everything under " +
-        "them. Use it to see everything one page's content is made of. " +
+        "List every page, collection and asset at or under one path that you may read, including deeper pages and " +
+        "everything under them. Use it to see everything one page's content is made of. " +
         BUNDLES,
       access: { point: atPath(), level: "read" },
       input: z.object({
@@ -260,7 +261,13 @@ export const transferEndpoints = {
     async ({ path: raw }, app) => {
       const path = requirePath(raw);
       if (path === "/") throw new EndpointError(400, ROOT_IS_NOT_A_BUNDLE);
-      const [contents, page] = await Promise.all([bundleContents(app, path), getPage(app, path)]);
+      const [all, page] = await Promise.all([bundleContents(app, path), getPage(app, path)]);
+      // The gate admitted the bundle's own path; a private path below it is checked on its own.
+      const contents = {
+        pages: await allowed(app, all.pages, (p) => p.path),
+        collections: await allowed(app, all.collections, (c) => c.path),
+        assets: await allowed(app, all.assets, (a) => a.path!),
+      };
 
       const pages = contents.pages.map((entry) => ({
         path: entry.path,

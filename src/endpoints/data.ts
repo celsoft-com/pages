@@ -14,6 +14,7 @@ import {
   setRefs,
 } from "../data/service";
 import { collectionEntries } from "../inventory";
+import { allowed } from "../privacy";
 import type { Item } from "../types";
 import { atPath, BUNDLES, dataUrl, requirePath as requireAnyPath, site } from "./shared";
 
@@ -104,7 +105,7 @@ export const dataEndpoints = {
       method: "GET",
       path: "/api/v1/list_collections",
       description:
-        "List every JSON data collection on this site with its item count and public URL. " +
+        "List every JSON data collection on this site that you may read, with its item count and public URL. " +
         "A collection is an ordered array of items a page fetches and renders. " +
         BUNDLES +
         " " +
@@ -124,7 +125,7 @@ export const dataEndpoints = {
       }),
     },
     async (_input, app) => ({
-      collections: (await collectionEntries(app)).map((c) => ({
+      collections: (await allowed(app, await collectionEntries(app), (c) => c.path)).map((c) => ({
         path: c.path,
         items: c.count,
         rev: c.rev,
@@ -442,10 +443,13 @@ export const dataEndpoints = {
       method: "GET",
       path: "/api/v1/search_items",
       description:
-        "Find items across one collection or all of them. Returns each match with its collection path, id and rev so it can be edited straight away with put_item or delete_item. " +
+        "Find items across one collection or all of them, among the collections you may read. Returns each match with its collection path, id and rev so it can be edited straight away with put_item or delete_item. " +
         "Query syntax: bare words match any field; field:value matches part of a field; field=value matches it exactly; field>10, field<10, field>=10 and field<=10 compare numbers; " +
         'field!=value excludes; has:field requires the field to be set; -term excludes matches; "quoted words" match a phrase. Terms combine with AND, and dotted paths reach nested fields.',
-      access: { point: site, level: "read" },
+      access: {
+        point: ({ path }: { path?: string }) => (path ? atCollection({ path }) : site()),
+        level: "read",
+      },
       input: z.object({
         query: z.string().describe('For example: status=draft price>10 -sale has:image "winter coat"'),
         path: z.string().optional().describe("Collection to search. Defaults to every collection."),
@@ -470,7 +474,10 @@ export const dataEndpoints = {
     async ({ query, path, fields, limit }, app) => {
       if (query.trim() === "") throw new EndpointError(400, "query is required");
       const terms = parseQuery(query);
-      const paths = path ? [requirePath(path)] : (await listCollections(app)).map((c) => c.path);
+      // Across the site, each collection is checked at its own path, as list_items checks the one it names.
+      const paths = path
+        ? [requirePath(path)]
+        : await allowed(app, (await listCollections(app)).map((c) => c.path), (at) => at);
 
       const matches: {
         path: string;

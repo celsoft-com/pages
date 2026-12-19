@@ -57,7 +57,8 @@ same document as pages.
 
 Make a token at `/tokens` while signed in, and give it a cap: `read`, `create`, `write`, `delete` or
 `manage`. A token acts as you, never above its cap: a `read` token gets a 403 on anything but a
-read. A call that names a path is checked on that path, and a cap too low for it answers 404, the
+read, and is refused the reads that are for writing the site, such as your instructions and a
+page's working copy. A call that names a path is checked on that path, and a cap too low for it answers 404, the
 same as a path that is not there. Revoke a token on the same screen.
 
 ## When a call fails

@@ -29,6 +29,11 @@ lists are one copy for every visitor, so they can only show what a stranger may 
 private path is different: its templates list that path's pages and collections too, so a private
 series keeps its numbering and its navigation.
 
+Someone you invited who signs in reads the site through the tools as a stranger reads it in a
+browser: listings and searches leave out every private path, and naming one answers as if nothing
+were there. Working copies, your instructions, the link check and the list of redirects are yours
+alone, because they are for writing the site.
+
 ## The link
 
 A share link carries its secret after the `#`:

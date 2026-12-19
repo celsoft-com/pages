@@ -4,7 +4,8 @@
 //   node scripts/migrate-content.mjs --source <url|dir> --token-env NAME --target <url> [--target-token-env NAME] [--dry-run]
 //   node scripts/migrate-content.mjs --source <url|dir> --token-env NAME --export <dir>
 //
-// The source is a site URL, read with the token in the environment variable --token-env names, or an
+// The source is a site URL, read with the token in the environment variable --token-env names, capped at
+// write or above because drafts and the owner's instructions are read only by whoever may write, or an
 // export directory, which needs none. The target is a site URL, written with a manage-capped token in
 // --target-token-env, TARGET_TOKEN unless named. A token is only ever named, never passed, and never
 // printed; `mise run migrate` sources .env.secrets for them. One source goes to one target: two sites

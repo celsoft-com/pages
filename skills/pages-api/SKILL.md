@@ -39,7 +39,7 @@ run on the server, and what is public. The site also draws the same document as 
 `$SITE/docs/tools`, which needs no token: point a person there when they ask what the site can do.
 
 **Then call `get_instructions`.** Those are the owner's rules for this one site, kept by the owner
-and by agents alike. Follow them ahead of your own defaults, and when the owner tells you how they
+and by agents alike. They are for writing, so a token capped at read is refused them. Follow them ahead of your own defaults, and when the owner tells you how they
 want something done here, record it with `set_instructions`.
 
 None of that is repeated here, so a site running a newer deploy teaches its newer conventions with

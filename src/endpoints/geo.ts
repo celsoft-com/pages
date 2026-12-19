@@ -21,8 +21,8 @@ export const geoEndpoints = {
         "Store the pair as separate numeric lat and lon fields, never as a two-element array: GeoJSON writes [lon, lat] " +
         "and most map libraries take [lat, lon], so a transposed pair validates, renders and is silently wrong. " +
         "Show the attribution in the reply on any page built from these coordinates. This runs while a page is being " +
-        "written and its answer is stored; a page never geocodes when a visitor opens it.",
-      access: { point: site, level: "read" },
+        "written and its answer is stored; a page never geocodes when a visitor opens it, so it needs write.",
+      access: { point: site, level: "write" },
       input: z.object({
         query: z.string().describe("A place name or address, for example 'Union Station, Springfield'"),
         limit: z.number().optional().describe("How many candidates to return, 1 to 10. Default 5."),

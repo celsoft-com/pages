@@ -3,6 +3,7 @@ import { z } from "zod";
 import { assetUrlFor, listAssets, putAsset } from "../assets/service";
 import { normalizeAssetPath } from "../pages/path";
 import { pointsFor, SITE_POINT } from "../pages-app";
+import { allowed } from "../privacy";
 import { BUNDLES, site } from "./shared";
 
 export const assetEndpoints = {
@@ -12,7 +13,7 @@ export const assetEndpoints = {
       method: "GET",
       path: "/api/v1/list_assets",
       description:
-        "List uploaded images and files with their URLs and, where they have one, their path. An asset " +
+        "List the uploaded images and files you may read, with their URLs and, where they have one, their path. An asset " +
         "uploaded before paths existed is named by a hash of its bytes instead and sits in no bundle. " +
         "The url is also how a file is read back: no tool returns the contents of one, so fetch that address " +
         "over HTTP and save it where you are working. " +
@@ -34,7 +35,8 @@ export const assetEndpoints = {
       }),
     },
     async (_input, app) => ({
-      assets: (await listAssets(app)).map((asset) => ({
+      // Each is checked at the path its URL names, as /assets checks it.
+      assets: (await allowed(app, await listAssets(app), (asset) => asset.path ?? `/${asset.key}`)).map((asset) => ({
         filename: asset.filename,
         ...(asset.path ? { path: asset.path } : {}),
         url: `${app.env.APP_URL}${assetUrlFor(asset)}`,
