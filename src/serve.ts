@@ -9,11 +9,13 @@ import { normalizeAssetPath, normalizePath, ROOT_BUNDLE } from "./pages/path";
 import { getPage, listPages, previewOf } from "./pages/service";
 import { type PagesApp, pointsFor, SITE_POINT } from "./pages-app";
 import { publicOnly, scopeOfPoint } from "./privacy";
+import { addressOf, privateRedirect } from "./redirects";
 import { loadChrome } from "./render/chrome";
 import { renderMarkdown } from "./render/markdown";
 import { expandFences, templateInput } from "./render/template";
 import { layout } from "./render/theme";
 import { assetFile } from "./store";
+import type { Kind } from "./transfer";
 import type { Page } from "./types";
 
 export const CACHE = { seconds: 3600 };
@@ -26,6 +28,13 @@ const at = (normalize: (raw: string) => string, level: "read" | "write" = "read"
 });
 
 const notFound = (path: string) => new EndpointError(404, `Nothing is published at ${path}.`);
+
+// Nothing is stored where the gate admitted the caller: a redirect a move left behind this gate, or the 404.
+async function movedOrMissing(app: PagesApp, kind: Kind, path: string, shown: string): Promise<Response> {
+  const moved = await privateRedirect(app, addressOf(kind, path));
+  if (moved) return moved;
+  throw notFound(shown);
+}
 
 // Markdown is themed and runs its templates; HTML is served exactly as written.
 async function rendered(app: PagesApp, stored: Page, gate: { point: string | null }): Promise<string> {
@@ -59,7 +68,7 @@ const pages = page({
       // The home page is served at /, so it has one URL, not two.
       if (path === ROOT_BUNDLE) return new Response(null, { status: 301, headers: { location: "/" } });
       const stored = await getPage(app, path);
-      if (!stored) throw notFound(`/p${path}`);
+      if (!stored) return movedOrMissing(app, "page", path, `/p${path}`);
       return rendered(app, stored, gate);
     }),
   },
@@ -80,7 +89,7 @@ const data = page({
       const headers = { "access-control-allow-origin": "*" };
       if (path === MANIFEST_PATH) return Response.json(await manifest(app), { headers });
       const collection = await getCollection(app, path);
-      if (!collection) throw notFound(`/data/${raw}`);
+      if (!collection) return movedOrMissing(app, "collection", path, `/data/${raw}`);
       return Response.json(collection.items, { headers });
     }),
   },
@@ -91,7 +100,7 @@ const assets = page({
   routes: {
     "/*path": route({ params: REST, access: at(normalizeAssetPath), cache: CACHE }, async ({ path: raw }, app) => {
       const asset = await findAsset(app, raw);
-      if (!asset) throw notFound(`/assets/${raw}`);
+      if (!asset) return movedOrMissing(app, "asset", normalizeAssetPath(raw), `/assets/${raw}`);
       return app.files.response(assetFile(asset.key));
     }),
   },

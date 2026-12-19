@@ -52,6 +52,12 @@ on. The browser keeps it after that, so the rest of the path opens too.
 Pass a link on exactly as given. Trimmed at the `#`, it opens nothing. It is shown once, because
 only a hash of it is stored.
 
+A link is a secret, like a password. When Claude mints one it sits in that conversation, so give it
+only to the person it is for, and never put it in a page or a file.
+
+A link lasts 90 days unless you ask for another length when it is made, or for one that never
+expires. An old link nobody remembers sending is a door nobody remembers leaving open.
+
 ## Links are per recipient
 
 Mint one link per person and label it with who it is for. Revoking then ends one person's access

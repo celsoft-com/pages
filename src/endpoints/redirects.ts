@@ -1,17 +1,21 @@
 import { endpoint } from "@celsoft/platform";
 import { z } from "zod";
+import { listPrivateRedirects, removePrivateRedirect } from "../redirects";
 import { site } from "./shared";
 
 const REDIRECTS =
   "A redirect sends a browser from an address nothing answers to another one, so links into moved content keep " +
   "working. It is read only when no page, collection, file or platform route answers the address, so it can never " +
-  "hide anything that is there. Moving a page, collection, file or bundle leaves one behind for each thing it moved.";
+  "hide anything that is there. Moving a page, collection, file or bundle leaves one behind for each thing it moved. " +
+  "One left from inside a private path is private: it redirects only those the path admits, and everyone else " +
+  "gets the same 404 as for a missing address.";
 
 const REDIRECT = z.object({
   from: z.string().describe("The address it answers, such as /essay/x"),
   to: z.string().describe("Where it sends the browser: a path on this site or an https:// address"),
   status: z.number().describe("301, 302, 307 or 308"),
   prefix: z.boolean().describe("True when it also moves every address below from, keeping the rest"),
+  private: z.boolean().optional().describe("True for one a move left inside a private path. Absent otherwise."),
 });
 
 export const redirectEndpoints = {
@@ -20,12 +24,17 @@ export const redirectEndpoints = {
       serve: ["api", "mcp"],
       method: "GET",
       path: "/api/v1/list_redirects",
-      description: `List every redirect the site keeps. They name private paths too, so listing them needs write. ${REDIRECTS}`,
+      description:
+        "List every redirect the site keeps, a private one only where you may read its path. They name private " +
+        `paths too, so listing them needs write. ${REDIRECTS}`,
       access: { point: site, level: "write" },
       input: z.object({}),
       output: z.object({ redirects: z.array(REDIRECT) }),
     },
-    async (_input, app) => ({ redirects: await app.redirects.list() }),
+    async (_input, app) => {
+      const kept = (await listPrivateRedirects(app)).map((r) => ({ ...r, status: 301, prefix: false, private: true }));
+      return { redirects: [...(await app.redirects.list()), ...kept] };
+    },
   ),
 
   set_redirect: endpoint(
@@ -67,7 +76,7 @@ export const redirectEndpoints = {
     async ({ from }, app) => {
       const had = (await app.redirects.list()).some((r) => r.from === from);
       if (had) await app.redirects.remove(from);
-      return { from, removed: had };
+      return { from, removed: (await removePrivateRedirect(app, from)) || had };
     },
   ),
 };

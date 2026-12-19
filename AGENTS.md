@@ -171,7 +171,8 @@ schema, `invalidates: "all"` and the `site` access point.
   so a tool refuses exactly what a reader would be refused. A file's key spells its path with `~` for `/`, so
   `findAsset` answers a file with a path only at that path, never at its key, and an asset path holding `~` is
   refused on upload and as a transfer target: the gate checks the path a URL names, and a second name for a
-  file would reach it past the gate on its real path. Never give a public path a point: a point per stored
+  file would reach it past the gate on its real path. A file uploaded with no path is written under the gate
+  of `/<key>`, the address it is read at, like any other file. Never give a public path a point: a point per stored
   path and folder would have to be created, moved and removed by every write and transfer.
 - **A private path is a point, and the points are the record.** [privacy.ts](src/privacy.ts) closes a path by
   creating `path:<path>` with the site as parent, no inheritance and a `manage` grant to `{ owner: true }`, and
@@ -187,7 +188,9 @@ schema, `invalidates: "all"` and the `site` access point.
   recipient's access without touching anyone else's. The address is `/p<path>#link=<token>`: the secret rides in
   the fragment, which browsers never send, so it reaches no access log, no proxy and no `Referer`, and the
   platform's 404 page swaps it for a cookie. The token is shown once, since only its hash is stored, and when a
-  link was last used is not kept. A listing served to every visitor, the contents at `/`,
+  link was last used is not kept. A link lasts `SHARE_DAYS` (90) unless minted with another expiry or none,
+  because a tool result sits in a transcript and an old link is a door nobody remembers, and the reply says
+  the link is a secret. A listing served to every visitor, the contents at `/`,
   `/data/_collections.json`, and a template's `site.pages` and `collections`, shows only what a stranger may
   read: `publicOnly` in [privacy.ts](src/privacy.ts) passes each path's point chain to
   `app.access.asEveryone().filter`, which checks the first existing point of each, in one query. It is one copy
@@ -376,7 +379,11 @@ schema, `invalidates: "all"` and the `site` access point.
   hides content. Content and templates still link to current addresses; a redirect is for a link the site does
   not control, such as an old URL somebody bookmarked. Every move leaves one from each old address, a page's
   `/p` URL, a collection's `/data` URL and a file's `/assets` URL, to where it went, and reports them in
-  `redirects`; a copy leaves none. A migration from a site that served pages at their own paths leaves one per
+  `redirects`; a copy leaves none. The platform's redirects answer everyone, even where the gate refuses, so
+  one from inside a private path is kept in pages' `private_redirects` instead ([redirects.ts](src/redirects.ts))
+  and answered by the `/p`, `/data` or `/assets` route once its gate has admitted the old path and nothing is
+  stored there. A move from a public address into a private path leaves none, since it would name the new path
+  to anyone, and says so. A migration from a site that served pages at their own paths leaves one per
   old page path.
 - **The skill points at the site, it does not copy it.** [skills/pages-api](skills/pages-api) is an Agent Skills
   collection shipped from this repo, installed with `npx skills add celsoft-com/pages --skill '*' -g -y`. Every

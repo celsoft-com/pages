@@ -20,7 +20,8 @@ That also files it in the `/kitchens` [bundle](bundles.md), so it travels with t
 page moves.
 
 A file uploaded without a path is stored under a hash of its bytes instead. Those URLs keep working
-forever, but they sit in no bundle and cannot be moved. Prefer a path.
+forever, but they sit in no bundle and cannot be moved, and no private path covers them, so anyone
+with the URL can read one. Prefer a path, and for a file a private page shows, a path inside it.
 
 ## The site icon
 

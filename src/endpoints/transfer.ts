@@ -2,9 +2,9 @@ import { EndpointError, endpoint } from "@celsoft/platform";
 import { z } from "zod";
 import { bundleContents, ROOT_IS_NOT_A_BUNDLE } from "../inventory";
 import { getPage } from "../pages/service";
-import { pageHref } from "../pages/path";
 import { type PagesApp, pointsFor } from "../pages-app";
 import { allowed } from "../privacy";
+import { leaveRedirects } from "../redirects";
 import {
   type Kind,
   normalizeFor,
@@ -78,7 +78,16 @@ const TRANSFER_OUTPUT = z.object({
     .optional()
     .describe("Resources that changed hands between public and private. Absent when none did."),
   redirects: z
-    .array(z.object({ from: z.string(), to: z.string() }))
+    .array(
+      z.object({
+        from: z.string(),
+        to: z.string(),
+        private: z
+          .boolean()
+          .optional()
+          .describe("True when from sits inside a private path: it redirects only those that path admits"),
+      }),
+    )
     .optional()
     .describe("Addresses a move left redirecting to where things went, so links into them keep working. Moves only."),
   rest_of_bundle: z
@@ -94,31 +103,8 @@ function resourceUrl(app: PagesApp, kind: Kind, path: string): string {
   return `${app.env.APP_URL}/assets${path}`;
 }
 
-// Where a resource is read from: a page at its /p URL or /, a collection at /data, a file at /assets.
-function addressOf(kind: Kind, path: string): string {
-  if (kind === "page") return pageHref(path);
-  if (kind === "collection") return `/data${path === "/" ? "/index" : path}.json`;
-  return `/assets${path}`;
-}
-
-// A move takes an address away, so it leaves a redirect from each old address to the new one, and a
-// link into what moved keeps working. A redirect is read only where nothing else answers.
-async function leaveRedirects(app: PagesApp, transfer: Transfer): Promise<{ from: string; to: string }[]> {
-  if (!transfer.applied || transfer.verb !== "move") return [];
-  const left = [];
-  for (const resource of transfer.resources) {
-    if (resource.to === null) continue;
-    const from = addressOf(resource.kind, resource.from);
-    const to = addressOf(resource.kind, resource.to);
-    if (from === "/" || from === to) continue;
-    await app.redirects.set(from, to);
-    left.push({ from, to });
-  }
-  return left;
-}
-
 async function transferResult(app: PagesApp, transfer: Transfer): Promise<z.infer<typeof TRANSFER_OUTPUT>> {
-  const redirects = await leaveRedirects(app, transfer);
+  const { left: redirects, withheld } = await leaveRedirects(app, transfer);
   const [stale, rest, privacy] = await Promise.all([
     staleReferences(app, transfer),
     restOfBundle(app, transfer),
@@ -147,6 +133,11 @@ async function transferResult(app: PagesApp, transfer: Transfer): Promise<z.infe
     );
   else if (privacy.length > 0)
     notes.push("Something in privacy_changes moved into a private path and is now closed to the public.");
+  if (withheld.length > 0)
+    notes.push(
+      `No redirect was left from ${withheld.join(", ")}: what was there is now inside a private path, and a ` +
+        "redirect from a public address would show anyone its new name. Links to the old address now find nothing.",
+    );
 
   return {
     operation: transfer.verb,

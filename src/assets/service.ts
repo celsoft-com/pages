@@ -1,7 +1,7 @@
 import { EndpointError } from "@celsoft/platform";
 import { eq, or } from "drizzle-orm";
 import { normalizeAssetPath } from "../pages/path";
-import type { PagesApp } from "../pages-app";
+import { type PagesApp, pointsFor } from "../pages-app";
 import { assets } from "../schema";
 import { assetFile, encodeKey } from "../store";
 import type { Asset } from "../types";
@@ -86,6 +86,9 @@ export async function putAsset(
   const key = rooted
     ? assetKeyFor(rooted)
     : `${await hashKey(input.bytes)}${extensionFor(input.filename, input.contentType)}`;
+  // A file with no path is served at /assets/<key>, so it is written under the gate that address is read
+  // through, as a file with a path is under its own path's.
+  if (!rooted) await app.access.require(pointsFor(normalizeAssetPath(key)), "write");
 
   const asset: Asset = {
     key,

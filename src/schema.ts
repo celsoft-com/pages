@@ -35,3 +35,12 @@ export const siteValues = pgTable("site_values", {
   value: jsonb("value").notNull(),
   ...timestamps(),
 });
+
+// A redirect a move left from inside a private path. The platform's redirects answer everyone, so these
+// are kept here and answered only by the route whose gate admits the old path; see redirects.ts.
+export const privateRedirects = pgTable("private_redirects", {
+  from: text("from_address").primaryKey(),
+  to: text("to_address").notNull(),
+  path: text("path").notNull(),
+  ...timestamps(),
+});

@@ -90,11 +90,16 @@ export async function sharesOf(app: PagesApp, path: string): Promise<ShareSummar
   return (await app.access.links(pointOf(path))).map(summarize);
 }
 
+// A link that never expires outlives whoever it was for and sits in every transcript it passed through,
+// so one lasts this long unless the owner asks otherwise.
+export const SHARE_DAYS = 90;
+
 // Labels are unique per path so revoking by label can never take the wrong link away.
 export async function mintShare(
   app: PagesApp,
   path: string,
   label: string,
+  expires: Date | null,
 ): Promise<{ token: string; share: ShareSummary; closed: boolean }> {
   const { created } = await setPrivate(app, path);
   const existing = await app.access.links(pointOf(path));
@@ -103,7 +108,7 @@ export async function mintShare(
       400,
       `${path} already has a share labelled "${label}". Revoke that one first, or use another label.`,
     );
-  const { id, token } = await app.access.link(pointOf(path), "read", { label });
+  const { id, token } = await app.access.link(pointOf(path), "read", { label, ...(expires ? { expires } : {}) });
   const minted = (await app.access.links(pointOf(path))).find((link) => link.id === id);
   if (!minted) throw new Error(`the share link ${id} on ${path} was minted but is not listed`);
   return { token, share: summarize(minted), closed: created };

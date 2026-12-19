@@ -1,4 +1,5 @@
 import { testApp } from "@celsoft/platform/testing";
+import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { assets } from "../schema";
 import { assetFile } from "../store";
@@ -219,6 +220,31 @@ describe("share_path", () => {
     );
   });
 
+  it("lasts 90 days unless asked otherwise, and says the link is a secret", async () => {
+    await trip();
+    const shared = await call("share_path", { path: "/trip", label: "Dana" });
+    const days = (Date.parse(shared.expires) - Date.parse(shared.created)) / 86_400_000;
+    expect(Math.round(days)).toBe(90);
+    expect(shared.note).toMatch(/secret/);
+    expect((await call("share_path", { path: "/trip", label: "Sam", expires_in_days: 7 })).expires).toEqual(expect.any(String));
+    expect((await call("share_path", { path: "/trip", label: "Kim", expires_in_days: null })).expires).toBeNull();
+    const shares = (await call("list_shares", { path: "/trip" })).private[0].shares;
+    expect(shares.map((s: { label: string; expires: string | null }) => [s.label, s.expires === null])).toEqual([
+      ["Dana", false],
+      ["Sam", false],
+      ["Kim", true],
+    ]);
+  });
+
+  it("opens nothing once its expiry has passed", async () => {
+    await trip();
+    const { link } = await call("share_path", { path: "/trip", label: "Dana", expires_in_days: 1 });
+    const headers = { "x-access-link": tokenOf(link) };
+    expect((await t.fetch("/p/trip", { headers })).status).toBe(200);
+    await t.db.execute(sql`update access_link set expires_at = now() - interval '1 minute' where label = 'Dana'`);
+    expect((await t.fetch("/p/trip", { headers })).status).toBe(404);
+  });
+
   it("refuses a missing label", async () => {
     expect(await refusal(call("share_path", { path: "/trip", label: "  " }))).toMatch(/^400 .*label is required/);
   });
@@ -231,7 +257,7 @@ describe("list_shares", () => {
     await call("set_privacy", { path: "/tripwire", private: true });
     const listed = await call("list_shares", {});
     expect(listed.private.map((p: { path: string }) => p.path)).toEqual(["/trip", "/tripwire"]);
-    expect(listed.private[0].shares).toEqual([{ label: "Dana", created: expect.any(String), expires: null }]);
+    expect(listed.private[0].shares).toEqual([{ label: "Dana", created: expect.any(String), expires: expect.any(String) }]);
     expect(listed.private[1].shares).toEqual([]);
     expect(JSON.stringify(listed)).not.toContain("#link=");
   });
@@ -396,5 +422,76 @@ describe("a signed-in account that is not the owner", () => {
     for (const name of ["get_instructions", "check_links", "list_redirects"])
       expect(await refusal(as(name)), name).toMatch(/^404/);
     expect(await refusal(as("geocode", { query: "Paris" }))).toMatch(/^404/);
+  });
+});
+
+describe("a move inside a private path", () => {
+  const location = async (url: string, headers: Record<string, string> = {}) => {
+    const response = await t.fetch(url, { redirect: "manual", headers });
+    return `${response.status} ${response.headers.get("location") ?? ""}`;
+  };
+
+  it("leaves redirects only those the path admits can follow", async () => {
+    await trip();
+    const { link } = await call("share_path", { path: "/trip", label: "Dana" });
+    const headers = { "x-access-link": tokenOf(link) };
+    const moves = [
+      await call("move_page", { from: "/trip/day1", to: "/trip/secret-day" }),
+      await call("move_collection", { from: "/trip/stops", to: "/trip/secret-stops" }),
+      await call("move_asset", { from: "/trip/note.txt", to: "/trip/secret-note.txt" }),
+    ];
+    expect(moves.flatMap((m) => m.redirects)).toEqual([
+      { from: "/p/trip/day1", to: "/p/trip/secret-day", private: true },
+      { from: "/data/trip/stops.json", to: "/data/trip/secret-stops.json", private: true },
+      { from: "/assets/trip/note.txt", to: "/assets/trip/secret-note.txt", private: true },
+    ]);
+    for (const [from, to] of [
+      ["/p/trip/day1", "/p/trip/secret-day"],
+      ["/data/trip/stops.json", "/data/trip/secret-stops.json"],
+      ["/assets/trip/note.txt", "/assets/trip/secret-note.txt"],
+    ]) {
+      expect(await location(from)).toBe("404 ");
+      expect(await location(from, headers)).toBe(`301 ${to}`);
+    }
+  });
+
+  it("lists them to the owner and to nobody the path does not admit", async () => {
+    await trip();
+    await call("set_privacy", { path: "/trip", private: true });
+    await call("move_page", { from: "/trip/day1", to: "/trip/secret-day" });
+    expect((await call("list_redirects", {})).redirects).toEqual([
+      { from: "/p/trip/day1", to: "/p/trip/secret-day", status: 301, prefix: false, private: true },
+    ]);
+    const writer = await t.signUp("writer@example.com");
+    await t.db.execute(sql`insert into access_grant (point_id, user_id, level) values ('site', ${writer.id}::uuid, 3)`);
+    expect((await t.as(writer).call("list_redirects", {})).redirects).toEqual([]);
+    expect(await call("remove_redirect", { from: "/p/trip/day1" })).toEqual({ from: "/p/trip/day1", removed: true });
+    expect((await t.as(owner).fetch("/p/trip/day1", { redirect: "manual" })).status).toBe(404);
+  });
+
+  it("leaves none from a public address into a private path, and says so", async () => {
+    await trip();
+    await call("set_privacy", { path: "/trip", private: true });
+    await call("publish_page", { path: "/loose", content: "# Loose" });
+    const moved = await call("move_page", { from: "/loose", to: "/trip/loose" });
+    expect(moved).not.toHaveProperty("redirects");
+    expect(moved.notes.join(" ")).toMatch(/No redirect was left from \/p\/loose/);
+    expect(await location("/p/loose")).toBe("404 ");
+  });
+});
+
+describe("an asset uploaded with no path", () => {
+  it("is written under the gate its address is read through", async () => {
+    const file = () => new File(["hush"], "hush.txt", { type: "text/plain" });
+    const { url } = await call("upload_asset", { file: file() });
+    const key = url.split("/assets/")[1];
+    await call("set_privacy", { path: `/${key}`, private: true });
+    expect((await t.fetch(`/assets/${key}`)).status).toBe(404);
+
+    const writer = await t.signUp("writer@example.com");
+    await t.db.execute(sql`insert into access_grant (point_id, user_id, level) values ('site', ${writer.id}::uuid, 3)`);
+    const other = new File(["loud"], "loud.txt", { type: "text/plain" });
+    expect((await t.as(writer).call("upload_asset", { file: other })).path).toBeNull();
+    expect(await refusal(t.as(writer).call("upload_asset", { file: file() }))).toMatch(/^404/);
   });
 });

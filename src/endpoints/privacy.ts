@@ -6,6 +6,7 @@ import {
   mintShare,
   privatePaths,
   revokeShares,
+  SHARE_DAYS,
   setPrivate,
   setPublic,
   sharesOf,
@@ -22,7 +23,8 @@ const PRIVACY =
   "private to close the home page. A share link carries its secret in the URL fragment, after #link=, which " +
   "browsers never send to a server, so the link appears in no server log and no Referer header, and a chat or mail " +
   "app that previews links cannot open it. Anyone holding a link is in, so it is only as private as the channel it " +
-  "is sent through, and it opens in a browser with JavaScript on. Revoke a link with revoke_share and it stops " +
+  "is sent through, and it opens in a browser with JavaScript on. A link lasts " + SHARE_DAYS + " days unless minted " +
+  "with another expiry. Revoke a link with revoke_share and it stops " +
   "working on the holder's next request.";
 
 const SHARE = z.object({
@@ -117,31 +119,49 @@ export const privacyEndpoints = {
         "recipient's link can be killed without disturbing anybody else's. The link is returned once and cannot be " +
         "shown again, because only its hash is stored; losing it means minting another. Give the whole link to the " +
         "owner exactly as returned, fragment and all: everything after the # is the secret, and a link with that " +
-        "part trimmed opens nothing.",
+        "part trimmed opens nothing. The link is a secret like a password: it stays in this conversation's " +
+        "transcript, so pass it only to the owner for its recipient, never into a page, a file, a commit or a log.",
       access: { point: atPath(), level: "manage" },
       input: z.object({
         path: z.string().describe("The path to share, for example /trip"),
         label: LABEL,
+        expires_in_days: z
+          .number()
+          .int()
+          .min(1)
+          .max(3650)
+          .nullable()
+          .optional()
+          .describe(`Days until the link stops working, ${SHARE_DAYS} when left out. null makes one that never expires.`),
       }),
       output: z.object({
         path: z.string(),
         label: z.string(),
-        link: z.string().describe("The whole link, fragment included. Shown once: only a hash is stored."),
+        link: z
+          .string()
+          .describe("The whole link, fragment included. A secret: anyone holding it is in. Shown once: only a hash is stored."),
         created: z.string().describe("When it was minted, ISO 8601"),
+        expires: z.string().nullable().describe("When it stops working, ISO 8601, or null for never"),
         closed: z.boolean().describe("True when this call also made the path private"),
         note: z.string(),
       }),
     },
-    async ({ path: raw, label }, app) => {
+    async ({ path: raw, label, expires_in_days: days }, app) => {
       const path = requirePath(raw);
-      const { token, share, closed } = await mintShare(app, path, label);
+      const lasts = days === undefined ? SHARE_DAYS : days;
+      const expires = lasts === null ? null : new Date(Date.now() + lasts * 86_400_000);
+      const { token, share, closed } = await mintShare(app, path, label, expires);
       return {
         path,
         label: share.label,
         link: `${urlFor(app, path)}#link=${token}`,
         created: share.created,
+        expires: share.expires,
         closed,
-        note: "Shown once. Only a hash is stored, so this link cannot be printed again.",
+        note:
+          "The link is a secret: anyone holding it is in until it expires or is revoked. Give it to the owner for " +
+          `${share.label} alone, and never write it into a page, a file or a log. Shown once: only a hash is stored, ` +
+          "so it cannot be printed again.",
       };
     },
   ),
