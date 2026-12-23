@@ -22,10 +22,13 @@ export function addressOf(kind: Kind, path: string): string {
 // link into what moved keeps working. The platform's redirects answer everyone, even where the gate
 // refuses, so one from inside a private path would name where its content went to a stranger: that
 // one is kept here instead and answered by the route behind the old path's gate. One from a public
-// address into a private path is not left at all, since anyone could follow it to the new name.
+// address into a private path is not left at all, since anyone could follow it to the new name. A hidden file
+// is treated as its never-published page is: it leaves none, and none is left to it.
 export async function leaveRedirects(
   app: PagesApp,
   transfer: Transfer,
+  hiddenThen: ReadonlyMap<string, string>,
+  hiddenNow: ReadonlyMap<string, string>,
 ): Promise<{ left: LeftRedirect[]; withheld: string[] }> {
   const left: LeftRedirect[] = [];
   const withheld: string[] = [];
@@ -34,6 +37,7 @@ export async function leaveRedirects(
   for (const resource of transfer.resources) {
     // A never-published page had no address to take away, and a redirect would name it to everyone.
     if (resource.to === null || resource.published === false) continue;
+    if (resource.kind === "asset" && hiddenThen.has(resource.from)) continue;
     const from = addressOf(resource.kind, resource.from);
     const to = addressOf(resource.kind, resource.to);
     if (from === "/" || from === to) continue;
@@ -44,7 +48,7 @@ export async function leaveRedirects(
         .onConflictDoUpdate({ target: privateRedirects.from, set: { to, path: resource.from } });
       await app.redirects.remove(from);
       left.push({ from, to, private: true });
-    } else if (scopeOf(privates, resource.to) !== null) {
+    } else if (scopeOf(privates, resource.to) !== null || (resource.kind === "asset" && hiddenNow.has(resource.to))) {
       withheld.push(from);
     } else {
       await app.redirects.set(from, to);

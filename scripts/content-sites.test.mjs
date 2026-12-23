@@ -48,6 +48,29 @@ describe("a source's private paths", () => {
   });
 });
 
+describe("a source's files", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reads one hidden with an unpublished page at its preview, since its url is a 404", async () => {
+    stubSite({ title: "t", private: [] });
+    const lists = globalThis.fetch;
+    const files = { "/assets/a.txt": "open", "/preview-assets/hush/b.txt": "hidden" };
+    vi.stubGlobal("fetch", async (url) => {
+      const { pathname, origin } = new URL(url);
+      if (pathname in files) return new Response(files[pathname], { headers: { "content-type": "text/plain" } });
+      if (!pathname.endsWith("/list_assets")) return lists(url);
+      return Response.json({
+        assets: [
+          { path: "/a.txt", filename: "a.txt", url: `${origin}/assets/a.txt` },
+          { path: "/hush/b.txt", filename: "b.txt", url: `${origin}/assets/hush/b.txt`, preview_url: `${origin}/preview-assets/hush/b.txt` },
+        ],
+      });
+    });
+    const { assets } = await new Site("https://old.example", "token").snapshot();
+    expect(assets.map((asset) => asset.bytes.toString())).toEqual(["open", "hidden"]);
+  });
+});
+
 describe("an export keeps to its folder and a token to its site", () => {
   let root;
   let dir;

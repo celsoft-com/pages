@@ -1,7 +1,9 @@
 import { EndpointError } from "@celsoft/platform";
+import { z } from "zod";
 import { isValidPath, normalizePath, ROOT_BUNDLE } from "../pages/path";
 import type { PagesApp } from "../pages-app";
 import { pointsFor, SITE_POINT } from "../pages-app";
+import { previewAssetPath } from "../preview-files";
 
 export const site = () => SITE_POINT;
 
@@ -10,6 +12,23 @@ export const atPath =
   (normalize: (input: string) => string = normalizePath) =>
   ({ path }: { path: string }) =>
     pointsFor(normalize(path));
+
+export const HIDDEN_FILES = z
+  .enum(["delete", "make_public"])
+  .optional()
+  .describe(
+    "For a page never published, when files only it hides would stay behind for anyone to read: delete them too, or " +
+      "make_public to let everyone read them. Without it such a call is refused, naming them, and changes nothing. " +
+      "Ignored when there are none. Ask the owner before choosing.",
+  );
+
+export const FILE_PREVIEW_URL = z
+  .string()
+  .optional()
+  .describe(
+    "Present while the file is hidden: it sits under a page never published, so url is a 404 for everyone until that " +
+      "page is published. Whoever may write the file reads it here.",
+  );
 
 export const BUNDLES =
   "Organization is a folder tree and nothing more. A path is a bundle and holds everything at or under it: /trip " +
@@ -51,6 +70,11 @@ export function urlFor(app: PagesApp, path: string): string {
 // The working copy is served under /preview, gated to whoever may write the page.
 export function previewUrlFor(app: PagesApp, path: string): string {
   return `${app.env.APP_URL}/preview${path}`;
+}
+
+// Where whoever may write a hidden file reads it.
+export function previewAssetUrl(app: PagesApp, path: string): string {
+  return `${app.env.APP_URL}${previewAssetPath(path)}`;
 }
 
 export function dataUrl(app: PagesApp, path: string): string {

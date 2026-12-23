@@ -163,7 +163,8 @@ export class Site {
 
     const fullAssets = [];
     for (const asset of assets) {
-      const { bytes, type } = await this.file(asset.url);
+      // A file hidden with its unpublished page is a 404 at its url, and its writer reads it at preview_url.
+      const { bytes, type } = await this.file(asset.preview_url ?? asset.url);
       const filename = plainName(asset.filename);
       fullAssets.push({ path: asset.path ?? null, filename, contentType: type || contentTypeOf(filename), bytes });
     }
@@ -284,7 +285,7 @@ export const same = (a, b) => canonical(a) === canonical(b);
 // Where a reader opens a path: the same rule as src/pages/path.ts pageHref, which the site's own
 // templates use, so a rewritten link and a link a template builds always agree.
 const SERVED_AS_IS = [
-  "/assets", "/data", "/docs", "/p", "/preview", "/preview-layout", "/admin", "/api", "/login", "/signup", "/forgot", "/reset",
+  "/assets", "/data", "/docs", "/p", "/preview", "/preview-assets", "/preview-layout", "/admin", "/api", "/login", "/signup", "/forgot", "/reset",
   "/consent", "/invites", "/tokens", "/mcp", "/.well-known", "/favicon.ico", "/robots.txt",
 ];
 export function pageHref(value) {

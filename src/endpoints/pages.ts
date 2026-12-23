@@ -3,7 +3,7 @@ import { z } from "zod";
 import { checkLinks } from "../pages/links";
 import {
   deriveTitle,
-  discardDraft,
+  discardWorkingCopy,
   editPage,
   getStoredPage,
   listPagesForWriter,
@@ -21,8 +21,9 @@ import {
 } from "../pages/service";
 import { type PagesApp, pointsFor } from "../pages-app";
 import { allowed } from "../privacy";
+import { runTransfer } from "../transfer";
 import type { Page } from "../types";
-import { atPath, BUNDLES, CONTENT_IS_DATA, previewUrlFor, requirePath, site, urlFor } from "./shared";
+import { atPath, BUNDLES, CONTENT_IS_DATA, HIDDEN_FILES, previewUrlFor, requirePath, site, urlFor } from "./shared";
 
 const PATH = z.string().describe("Page path, for example /about");
 const FORMAT = z.enum(["markdown", "html"]);
@@ -408,10 +409,12 @@ export const pageEndpoints = {
       path: "/api/v1/discard_draft",
       description:
         "Throw away a page's working copy and keep the live page exactly as it is. A page that has never been " +
-        "published is nothing but its working copy, so discarding it removes the page. " +
+        "published is nothing but its working copy, so discarding it removes the page. Files that only such a page " +
+        "hides are never left behind for anyone to read: the call is refused, naming them, until hidden_files says " +
+        "to delete them or make them public. " +
         BUNDLES,
       access: { point: atPath(), level: "write" },
-      input: z.object({ path: PATH }),
+      input: z.object({ path: PATH, hidden_files: HIDDEN_FILES }),
       output: z.object({
         path: z.string(),
         discarded: z.boolean().describe("false when there was no working copy to throw away"),
@@ -419,12 +422,27 @@ export const pageEndpoints = {
           .literal(true)
           .optional()
           .describe("Present when the page had never been published, so nothing is left at the path"),
+        files_deleted: z.array(z.string()).optional().describe("Files deleted with the page, as hidden_files asked"),
+        files_made_public: z
+          .array(z.string())
+          .optional()
+          .describe("Files anyone can read now that the page hiding them is gone, as hidden_files asked"),
       }),
     },
-    async ({ path: raw }, app) => {
+    async ({ path: raw, hidden_files: hiddenFiles }, app) => {
       const path = requirePath(raw);
-      const { discarded, removed } = await discardDraft(app, path);
-      return { path, discarded, ...(removed ? { removed } : {}) };
+      const page = await getStoredPage(app, path);
+      if (!page) throw new EndpointError(400, noPageAt(path));
+      if (page.published) return { path, discarded: await discardWorkingCopy(app, page) };
+      const { resources, madePublic } = await runTransfer(app, { scope: "page", verb: "delete", from: path, hiddenFiles });
+      const deleted = resources.filter((r) => r.kind === "asset").map((r) => r.from);
+      return {
+        path,
+        discarded: true,
+        removed: true as const,
+        ...(deleted.length > 0 ? { files_deleted: deleted } : {}),
+        ...(madePublic.length > 0 ? { files_made_public: madePublic } : {}),
+      };
     },
   ),
 
@@ -441,7 +459,7 @@ export const pageEndpoints = {
         "so an empty result means none of the links it found are broken, not that the site has none; the reply says " +
         "how many it checked. Run it after any move or delete: nothing else checks links, and a broken one shows " +
         "nowhere until somebody clicks it. A link to a page that has never been published is broken for a reader, so " +
-        "it is listed, marked never_published. It reads every page, private ones included, so it is for whoever may " +
+        "it is listed, marked never_published, and so is one to a file hidden with such a page. It reads every page, private ones included, so it is for whoever may " +
         "write the site.",
       access: { point: site, level: "write" },
       input: z.object({}),
@@ -466,7 +484,10 @@ export const pageEndpoints = {
                 never_published: z
                   .literal(true)
                   .optional()
-                  .describe("Present when the page it names exists as a draft: publishing that mends the link"),
+                  .describe(
+                    "Present when the page it names exists as a draft, or the file it names is hidden with one: " +
+                      "publishing that page mends the link",
+                  ),
               }),
             ),
           })

@@ -1,6 +1,7 @@
 import { EndpointError, page, route } from "@celsoft/platform";
 import { z } from "zod";
 import { findAsset } from "./assets/service";
+import { hiddenFiles } from "./hidden";
 import { docsPage, referencePage } from "./docs/pages";
 import { favicon } from "./favicon";
 import { getCollection, manifest, MANIFEST_PATH, normalizeCollectionPath } from "./data/service";
@@ -9,6 +10,7 @@ import { loadLayoutPreview, PREVIEW_ROOT, redirectPage } from "./layout/preview"
 import { normalizeAssetPath, normalizePath, ROOT_BUNDLE } from "./pages/path";
 import { getPage, getStoredPage, listPages, previewOf } from "./pages/service";
 import { type PagesApp, pointsFor, SITE_POINT } from "./pages-app";
+import { PREVIEW_ASSETS, showHidden } from "./preview-files";
 import { publicOnly, scopeOfPoint } from "./privacy";
 import { addressOf, privateRedirect } from "./redirects";
 import { loadChrome } from "./render/chrome";
@@ -100,13 +102,29 @@ const data = page({
   },
 });
 
+// A hidden file answers as a path with nothing there, its writer included: the copy kept here is everyone's.
 const assets = page({
   path: "/assets",
   routes: {
     "/*path": route({ params: REST, access: at(normalizeAssetPath), cache: CACHE }, async ({ path: raw }, app) => {
       const asset = await findAsset(app, raw);
-      if (!asset) return movedOrMissing(app, "asset", normalizeAssetPath(raw), `/assets/${raw}`);
+      if (!asset || (await hiddenFiles(app, [asset])).size > 0)
+        return movedOrMissing(app, "asset", normalizeAssetPath(raw), `/assets/${raw}`);
       return app.files.response(assetFile(asset.key));
+    }),
+  },
+});
+
+// Any file, hidden or not, byte for byte, to whoever may write it. It is never kept, by a browser either.
+const previewAssets = page({
+  path: PREVIEW_ASSETS,
+  routes: {
+    "/*path": route({ params: REST, access: at(normalizeAssetPath, "write") }, async ({ path: raw }, app) => {
+      const asset = await findAsset(app, raw);
+      if (!asset) throw notFound(`${PREVIEW_ASSETS}/${raw}`);
+      const response = await app.files.response(assetFile(asset.key));
+      response.headers.set("cache-control", "no-store");
+      return response;
     }),
   },
 });
@@ -118,9 +136,10 @@ const preview = page({
   path: "/preview",
   routes: {
     "/*path": route({ params: REST, access: at(normalizePath, "write") }, async ({ path: raw }, app, _request, gate) => {
-      const stored = await getStoredPage(app, normalizePath(raw));
+      const path = normalizePath(raw);
+      const stored = await getStoredPage(app, path);
       if (!stored) throw notFound(`/preview/${raw}`);
-      return rendered(app, previewOf(stored), gate);
+      return showHidden(app, await rendered(app, previewOf(stored), gate), `/p${path}`, scopeOfPoint(gate.point));
     }),
   },
 });
@@ -129,7 +148,7 @@ const preview = page({
 // the site's head does, since the draft holds one; to anyone else it is the 404 of a path with nothing there.
 // It is never kept, and only it reads the draft, so /p, / and /assets cannot show one.
 const previewHome = async (app: PagesApp, gate: Gate) => {
-  const preview = await loadLayoutPreview(app);
+  const preview = await loadLayoutPreview(app, scopeOfPoint(gate.point));
   return redirectPage(app, preview, await homeHtml(app, gate, preview.view), "/");
 };
 
@@ -142,21 +161,23 @@ const layoutPreview = page({
     "/p/*path": route({ params: REST, access: at(normalizePath, "manage") }, async ({ path: raw }, app, _request, gate) => {
       const path = normalizePath(raw);
       if (path === ROOT_BUNDLE) return previewHome(app, gate);
-      const preview = await loadLayoutPreview(app);
+      const preview = await loadLayoutPreview(app, scopeOfPoint(gate.point));
       const stored = await preview.view.page(path);
       if (!stored) throw notFound(`${PREVIEW_ROOT}/p${path}`);
       return redirectPage(app, preview, await rendered(app, stored, gate, preview.view), `/p${path}`);
     }),
-    // A file the draft does not change is at /assets: a drafted stylesheet's relative address still finds it.
-    "/assets/*path": route({ params: REST, access: at(normalizeAssetPath, "manage") }, async ({ path: raw }, app, request) => {
+    // A file the draft does not change is at /assets, or at its preview while it is hidden: a drafted
+    // stylesheet's relative address still finds it.
+    "/assets/*path": route({ params: REST, access: at(normalizeAssetPath, "manage") }, async ({ path: raw }, app, request, gate) => {
       const path = normalizeAssetPath(raw);
-      const file = (await loadLayoutPreview(app)).files.get(path);
+      const { files, target } = await loadLayoutPreview(app, scopeOfPoint(gate.point));
+      const file = files.get(path);
       // The platform sends only an HTML string out as no-store, and a browser must not keep these either.
       const headers = { "cache-control": "no-store" };
       if (file) return new Response(file.text, { headers: { ...headers, "content-type": file.contentType } });
       return new Response(null, {
         status: 302,
-        headers: { ...headers, location: `/assets${encodeURI(path)}${new URL(request.url).search}` },
+        headers: { ...headers, location: `${target(path) ?? `/assets${encodeURI(path)}`}${new URL(request.url).search}` },
       });
     }),
   },
@@ -189,4 +210,4 @@ const docs = page({
   },
 });
 
-export const servedPages = [home, pages, data, assets, preview, layoutPreview, icon, docs];
+export const servedPages = [home, pages, data, assets, previewAssets, preview, layoutPreview, icon, docs];

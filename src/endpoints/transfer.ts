@@ -3,8 +3,10 @@ import { z } from "zod";
 import { bundleContents, ROOT_IS_NOT_A_BUNDLE } from "../inventory";
 import { type PagesApp, pointsFor } from "../pages-app";
 import { allowed } from "../privacy";
+import { hiddenFiles, withoutHidden } from "../hidden";
 import { leaveRedirects } from "../redirects";
 import {
+  type HiddenFiles,
   type Kind,
   normalizeFor,
   privacyChanges,
@@ -15,7 +17,17 @@ import {
   type Transfer,
   type Verb,
 } from "../transfer";
-import { atPath, BUNDLES, dataUrl, previewUrlFor, requirePath, urlFor } from "./shared";
+import {
+  atPath,
+  BUNDLES,
+  dataUrl,
+  FILE_PREVIEW_URL,
+  HIDDEN_FILES,
+  previewAssetUrl,
+  previewUrlFor,
+  requirePath,
+  urlFor,
+} from "./shared";
 
 const TRANSFER =
   "One shape at every level: page, collection, asset and bundle take the same arguments and return the same reply. " +
@@ -57,7 +69,7 @@ const TRANSFER_OUTPUT = z.object({
         url: z
           .string()
           .optional()
-          .describe("Where it is served now, its preview for a page never published. Absent on a delete."),
+          .describe("Where it is served now, its preview for a page never published or a file hidden with one. Absent on a delete."),
         replaced: z.boolean().optional().describe("It overwrote something already there. Absent on a delete."),
         title: z.string().optional().describe("Pages only"),
         published: z
@@ -83,7 +95,10 @@ const TRANSFER_OUTPUT = z.object({
   privacy_changes: z
     .array(z.object({ kind: z.string(), path: z.string(), was: z.string(), now: z.string() }))
     .optional()
-    .describe("Resources that changed hands between public and private. Absent when none did."),
+    .describe(
+      "Resources that changed hands between public and private, and files that came to be hidden with a page never " +
+        "published, or stopped being. Absent when none did.",
+    ),
   redirects: z
     .array(
       z.object({
@@ -97,7 +112,7 @@ const TRANSFER_OUTPUT = z.object({
     )
     .optional()
     .describe("Addresses a move left redirecting to where things went, so links into them keep working. Moves only, and " +
-        "none for a page never published, since a redirect would name it to everyone.",
+        "none for a page never published or a file hidden with one, since a redirect would name it to everyone.",
     ),
   rest_of_bundle: z
     .array(z.object({ kind: z.string(), path: z.string() }))
@@ -112,12 +127,17 @@ function resourceUrl(app: PagesApp, kind: Kind, path: string): string {
   return `${app.env.APP_URL}/assets${path}`;
 }
 
-async function transferResult(app: PagesApp, transfer: Transfer): Promise<z.infer<typeof TRANSFER_OUTPUT>> {
-  const { left: redirects, withheld } = await leaveRedirects(app, transfer);
+async function transferResult(
+  app: PagesApp,
+  transfer: Transfer,
+  hiddenThen: ReadonlyMap<string, string>,
+): Promise<z.infer<typeof TRANSFER_OUTPUT>> {
+  const hiddenNow = await hiddenFiles(app);
+  const { left: redirects, withheld } = await leaveRedirects(app, transfer, hiddenThen, hiddenNow);
   const [stale, rest, privacy] = await Promise.all([
     staleReferences(app, transfer),
     restOfBundle(app, transfer),
-    privacyChanges(app, transfer),
+    privacyChanges(app, transfer, hiddenThen, hiddenNow),
   ]);
   const notes: string[] = [];
 
@@ -143,14 +163,16 @@ async function transferResult(app: PagesApp, transfer: Transfer): Promise<z.infe
   if (rest.length > 0) notes.push("Everything in rest_of_bundle stayed exactly where it was.");
   if (privacy.some((change) => change.now === "public"))
     notes.push(
-      "Something in privacy_changes left a private path and is now public to anyone who has the URL. Tell the " +
+      "Something in privacy_changes was private or hidden and is now public to anyone who has the URL. Tell the " +
         "owner before they find out another way, and use set_privacy on the new path if it should stay closed.",
     );
   else if (privacy.some((change) => change.now.startsWith("private")))
     notes.push("Something in privacy_changes moved into a private path and is now closed to the public.");
+  if (privacy.some((change) => change.now.startsWith("hidden")))
+    notes.push("A file in privacy_changes is hidden from readers until the page it is filed under is published.");
   if (withheld.length > 0)
     notes.push(
-      `No redirect was left from ${withheld.join(", ")}: what was there is now inside a private path, and a ` +
+      `No redirect was left from ${withheld.join(", ")}: what was there is now inside a private path or hidden, and a ` +
         "redirect from a public address would show anyone its new name. Links to the old address now find nothing.",
     );
 
@@ -167,7 +189,12 @@ async function transferResult(app: PagesApp, transfer: Transfer): Promise<z.infe
       ...(r.to === null
         ? {}
         : {
-            url: r.published === false ? previewUrlFor(app, r.to) : resourceUrl(app, r.kind, r.to),
+            url:
+              r.published === false
+                ? previewUrlFor(app, r.to)
+                : r.kind === "asset" && transfer.applied && hiddenNow.has(r.to)
+                  ? previewAssetUrl(app, r.to)
+                  : resourceUrl(app, r.kind, r.to),
             replaced: r.replaced,
           }),
       ...(r.title === undefined ? {} : { title: r.title }),
@@ -213,6 +240,7 @@ function transferEndpoint(scope: Scope, verb: Verb, spec: { what: string; lead: 
                 .describe("Must be true to apply. Without it nothing changes and you get the inventory instead."),
             }
           : {}),
+        ...(scope === "page" && verb !== "copy" ? { hidden_files: HIDDEN_FILES } : {}),
         ...(scope === "collection"
           ? {
               if_rev: z.number().optional().describe("Refuse unless the collection is still at this rev."),
@@ -224,6 +252,7 @@ function transferEndpoint(scope: Scope, verb: Verb, spec: { what: string; lead: 
     async (input: Record<string, unknown>, app) => {
       // The gate saw where it comes from; where it lands is checked here, at the same level a write there needs.
       if (verb !== "delete") await app.access.require(pointsFor(normalizeFor(scope, String(input.to))), "write");
+      const hiddenThen = await hiddenFiles(app);
       return transferResult(
         app,
         await runTransfer(app, {
@@ -234,7 +263,9 @@ function transferEndpoint(scope: Scope, verb: Verb, spec: { what: string; lead: 
           overwrite: input.overwrite === true,
           confirm: input.confirm === true,
           ifRev: typeof input.if_rev === "number" ? input.if_rev : undefined,
+          hiddenFiles: input.hidden_files as HiddenFiles | undefined,
         }),
+        hiddenThen,
       );
     },
   );
@@ -248,7 +279,7 @@ export const transferEndpoints = {
       path: "/api/v1/list_bundle",
       description:
         "List every page, collection and asset at or under one path that you may read, including deeper pages and " +
-        "everything under them. A page never published is listed only to whoever may write it. " +
+        "everything under them. A page never published, and a file hidden with it, is listed only to whoever may write it. " +
         "Use it to see everything one page's content is made of. " +
         BUNDLES,
       access: { point: atPath(), level: "read" },
@@ -278,18 +309,20 @@ export const transferEndpoints = {
             url: z.string().describe("Serves the items as a bare JSON array"),
           }),
         ),
-        assets: z.array(z.object({ path: z.string(), bytes: z.number(), url: z.string() })),
+        assets: z.array(
+          z.object({ path: z.string(), bytes: z.number(), url: z.string(), preview_url: FILE_PREVIEW_URL }),
+        ),
       }),
     },
     async ({ path: raw }, app) => {
       const path = requirePath(raw);
       if (path === "/") throw new EndpointError(400, ROOT_IS_NOT_A_BUNDLE);
-      const all = await bundleContents(app, path);
+      const [all, hidden] = await Promise.all([bundleContents(app, path), hiddenFiles(app)]);
       // The gate admitted the bundle's own path; a private path below it is checked on its own.
       const contents = {
         pages: await allowed(app, all.pages, (p) => p.path),
         collections: await allowed(app, all.collections, (c) => c.path),
-        assets: await allowed(app, all.assets, (a) => a.path!),
+        assets: await withoutHidden(app, await allowed(app, all.assets, (a) => a.path!), (a) => a.path, hidden),
       };
 
       const pages = contents.pages.map((entry) => ({
@@ -310,6 +343,7 @@ export const transferEndpoints = {
         path: a.path!,
         bytes: a.size,
         url: resourceUrl(app, "asset", a.path!),
+        ...(hidden.has(a.path!) ? { preview_url: previewAssetUrl(app, a.path!) } : {}),
       }));
 
       // A bundle holding a page and nothing else, and a path where nothing exists, are different situations.

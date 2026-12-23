@@ -12,6 +12,9 @@ export interface Page {
   // live fields; /preview shows this in their place to whoever may write the page, and publishing
   // copies it over.
   draft: PageDraft | null;
+  // On a page never published: files under it uploaded before this time stay served, because live pages sat
+  // under it as its draft began. Absent, it hides every file it is the nearest page to.
+  servedBefore?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -36,6 +39,7 @@ export interface PageSummary {
   // False for a page never published, whose title, format and meta here are its working copy's.
   published: boolean;
   hasDraft: boolean;
+  servedBefore?: number;
   // Words of prose in the body, so a listing can say how long a read is without opening it.
   words: number;
   updatedAt: number;

@@ -1,11 +1,16 @@
 import { endpoint, EndpointError, upload } from "@celsoft/platform";
 import { z } from "zod";
 import { assetText, assetUrlFor, findAsset, listAssets, putAsset } from "../assets/service";
+import { hiddenFiles, withoutHidden } from "../hidden";
 import { normalizeAssetPath } from "../pages/path";
 import { sliceText } from "../pages/service";
-import { pointsFor, SITE_POINT } from "../pages-app";
+import { type PagesApp, pointsFor, SITE_POINT } from "../pages-app";
 import { allowed } from "../privacy";
-import { atPath, BUNDLES, CONTENT_IS_DATA, site } from "./shared";
+import type { Asset } from "../types";
+import { atPath, BUNDLES, CONTENT_IS_DATA, FILE_PREVIEW_URL, previewAssetUrl, site } from "./shared";
+
+const previewOfHidden = (app: PagesApp, asset: Asset, hidden: ReadonlyMap<string, string>) =>
+  asset.path && hidden.has(asset.path) ? { preview_url: previewAssetUrl(app, asset.path) } : {};
 
 export const assetEndpoints = {
   list_assets: endpoint(
@@ -17,7 +22,8 @@ export const assetEndpoints = {
         "List the uploaded images and files you may read, with their URLs and, where they have one, their path. An asset " +
         "uploaded before paths existed is named by a hash of its bytes instead and sits in no bundle. " +
         "get_asset returns the contents of a text file such as CSS or JS. An image or any other file is read by " +
-        "fetching its url over HTTP and saving it where you are working. " +
+        "fetching its url over HTTP and saving it where you are working. A file under a page never published is " +
+        "listed only to whoever may write it, and read at preview_url until that page is published. " +
         BUNDLES,
       access: { point: site, level: "read" },
       input: z.object({}),
@@ -30,20 +36,28 @@ export const assetEndpoints = {
               .optional()
               .describe("Absent for an asset stored under a content hash, which sits in no bundle"),
             url: z.string().describe("Fetch this over HTTP to read the file"),
+            preview_url: FILE_PREVIEW_URL,
             bytes: z.number(),
           }),
         ),
       }),
     },
-    async (_input, app) => ({
+    async (_input, app) => {
+      const all = await listAssets(app);
+      const hidden = await hiddenFiles(app, all);
       // Each is checked at the path its URL names, as /assets checks it.
-      assets: (await allowed(app, await listAssets(app), (asset) => asset.path ?? `/${asset.key}`)).map((asset) => ({
-        filename: asset.filename,
-        ...(asset.path ? { path: asset.path } : {}),
-        url: `${app.env.APP_URL}${assetUrlFor(asset)}`,
-        bytes: asset.size,
-      })),
-    }),
+      const readable = await allowed(app, all, (asset) => asset.path ?? `/${asset.key}`);
+      const listed = await withoutHidden(app, readable, (asset) => asset.path, hidden);
+      return {
+        assets: listed.map((asset) => ({
+          filename: asset.filename,
+          ...(asset.path ? { path: asset.path } : {}),
+          url: `${app.env.APP_URL}${assetUrlFor(asset)}`,
+          ...previewOfHidden(app, asset, hidden),
+          bytes: asset.size,
+        })),
+      };
+    },
   ),
 
   get_asset: endpoint(
@@ -66,6 +80,7 @@ export const assetEndpoints = {
       output: z.object({
         path: z.string().nullable().describe("Null for a file stored under a hash of its bytes"),
         url: z.string(),
+        preview_url: FILE_PREVIEW_URL,
         content_type: z.string(),
         bytes: z.number(),
         content: z.string().optional().describe("The whole file, when nothing narrowed the read"),
@@ -78,12 +93,15 @@ export const assetEndpoints = {
       if (raw.trim() === "") throw new EndpointError(400, "path is required");
       const path = normalizeAssetPath(raw);
       const asset = await findAsset(app, path.slice(1));
-      if (!asset) throw new EndpointError(400, `No asset exists at ${path}`);
+      const hidden = await hiddenFiles(app, asset ? [asset] : []);
+      const [found] = await withoutHidden(app, asset ? [asset] : [], (file) => file.path, hidden);
+      if (!asset || !found) throw new EndpointError(400, `No asset exists at ${path}`);
       const content = await assetText(app, asset);
       const narrowed = find !== undefined || offset !== undefined || limit !== undefined;
       return {
         path: asset.path ?? null,
         url: `${app.env.APP_URL}${assetUrlFor(asset)}`,
+        ...previewOfHidden(app, asset, hidden),
         content_type: asset.contentType,
         bytes: asset.size,
         ...(narrowed ? sliceText(content, { find, offset, limit }) : { content }),
@@ -100,6 +118,8 @@ export const assetEndpoints = {
         "Store an image or file and return its URL for use on any page. Pass path to file it into a bundle; " +
         "without one it is stored under a hash of its bytes, which keeps working forever but sits in no bundle and " +
         "under no private path, so anyone can read it: give a file for a private page a path inside that page's. " +
+        "A file under a page never published is hidden with it until it is published, except in /root, which holds " +
+        "the whole site's files. " +
         "An image uploaded to /root/favicon.ico, .svg, .png, .webp or .jpg becomes the site icon, served at " +
         "/favicon.ico. Over the API the file goes as multipart form data; an AI client sends it as base64. " +
         "The size ceiling is the host's, so there is no larger door and no way to send a file in pieces: " +
@@ -121,6 +141,7 @@ export const assetEndpoints = {
       }),
       output: z.object({
         url: z.string().describe("Fetch this over HTTP to read the bytes back. get_asset returns only text."),
+        preview_url: FILE_PREVIEW_URL,
         path: z.string().nullable().describe("Null when it was stored under a hash of its bytes instead"),
         filename: z.string(),
         content_type: z.string(),
@@ -136,6 +157,7 @@ export const assetEndpoints = {
       });
       return {
         url: `${app.env.APP_URL}${assetUrlFor(asset)}`,
+        ...previewOfHidden(app, asset, await hiddenFiles(app, [asset])),
         path: asset.path ?? null,
         filename: asset.filename,
         content_type: asset.contentType,

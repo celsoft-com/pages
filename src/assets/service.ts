@@ -90,13 +90,15 @@ export async function putAsset(
   // through, as a file with a path is under its own path's.
   if (!rooted) await app.access.require(pointsFor(normalizeAssetPath(key)), "write");
 
+  // Replacing a file keeps its date, which says whether a page never published hides it; see hidden.ts.
+  const existing = await getAsset(app, key);
   const asset: Asset = {
     key,
     ...(rooted ? { path: rooted } : {}),
     filename: input.filename,
     contentType: input.contentType,
     size: input.bytes.byteLength,
-    createdAt: Date.now(),
+    createdAt: existing?.createdAt ?? Date.now(),
   };
   await writeAsset(app, asset, input.bytes);
   return asset;

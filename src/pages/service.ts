@@ -1,6 +1,7 @@
 import { EndpointError } from "@celsoft/platform";
 import { asc, eq } from "drizzle-orm";
 import type { PagesApp } from "../pages-app";
+import { pageStates, servedBeforeAt } from "../hidden";
 import { allowed } from "../privacy";
 import { pageSummaries } from "../schema";
 import { pageFile } from "../store";
@@ -90,6 +91,7 @@ function summarize(stored: Page): PageSummary {
     meta: page.meta,
     published: page.published,
     hasDraft: page.draft !== null,
+    servedBefore: page.servedBefore,
     words: countWords(page.body),
     updatedAt: page.updatedAt,
   };
@@ -323,6 +325,7 @@ export async function startDraft(
       body: "",
       meta: {},
       published: false,
+      servedBefore: servedBeforeAt(await pageStates(app), path, now),
       createdAt: now,
       updatedAt: now,
     }),
@@ -355,18 +358,25 @@ export async function publishDraft(app: PagesApp, path: string): Promise<Page> {
       `${normalized} has no working copy to publish. Its live page is already what readers see.`,
     );
   const { contentType, title, body, meta } = page.draft;
-  const next: Page = { ...page, contentType, title, body, meta, published: true, draft: null, updatedAt: Date.now() };
+  const next: Page = {
+    ...page,
+    contentType,
+    title,
+    body,
+    meta,
+    published: true,
+    draft: null,
+    servedBefore: undefined,
+    updatedAt: Date.now(),
+  };
   await writePageFile(app, next);
   return next;
 }
 
-// A page never published is nothing but its working copy, so discarding that removes the page.
-export async function discardDraft(app: PagesApp, path: string): Promise<{ discarded: boolean; removed: boolean }> {
-  const normalized = normalizePath(path);
-  const page = await getStoredPage(app, normalized);
-  if (!page) throw new EndpointError(400, noPageAt(normalized));
-  if (!page.draft) return { discarded: false, removed: false };
-  if (page.published) await writePageFile(app, { ...page, draft: null });
-  else await removePageFile(app, normalized);
-  return { discarded: true, removed: !page.published };
+// Throws away a published page's working copy. A page never published is nothing but its working copy, so
+// discarding that is a delete, which transfer.ts does.
+export async function discardWorkingCopy(app: PagesApp, page: Page): Promise<boolean> {
+  if (!page.draft) return false;
+  await writePageFile(app, { ...page, draft: null });
+  return true;
 }

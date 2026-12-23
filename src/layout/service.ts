@@ -237,8 +237,9 @@ async function writeLive(app: PagesApp, { part, path }: Piece, content: string |
     await savePage(app, { path, contentType: "html", title: page?.title ?? deriveTitle("", path), body: content });
     return;
   }
-  // Somebody's page draft outlives the live copy it was started from.
-  if (page?.draft) await writePageFile(app, { ...page, published: false, title: "", body: "", meta: {} });
+  // Somebody's page draft outlives the live copy it was started from, and files already served stay served.
+  if (page?.draft)
+    await writePageFile(app, { ...page, published: false, servedBefore: Date.now(), title: "", body: "", meta: {} });
   else await removePageFile(app, path);
 }
 

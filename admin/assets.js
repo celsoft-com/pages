@@ -1,6 +1,6 @@
 import { call } from "../.platform/client";
 import { render } from "./main.js";
-import { confirmInPlace, el, field, flash, form, input, link, muted, panel, submit, text } from "./ui.js";
+import { confirmInPlace, el, field, flash, form, input, link, muted, panel, pill, submit, text } from "./ui.js";
 
 const size = (bytes) => (bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1048576).toFixed(1)} MB`);
 
@@ -16,7 +16,8 @@ export async function assetsView() {
           el(
             "td",
             {},
-            link(a.path ?? a.filename, a.url, { target: "_blank" }),
+            link(a.path ?? a.filename, a.preview_url ?? a.url, { target: "_blank" }),
+            a.preview_url ? [" ", pill("never published", true)] : null,
             text("div", a.path ? a.filename : "stored by hash, with no path", { className: "small muted" }),
           ),
           el("td", { className: "small muted" }, size(a.bytes)),

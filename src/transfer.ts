@@ -18,9 +18,10 @@ import {
   removeCollectionFile,
   writeCollectionFile,
 } from "./data/service";
+import { hiddenBy, hiderOf, type PageStates, pageStates, servedBeforeAt } from "./hidden";
 import { ROOT_IS_NOT_A_BUNDLE, bundleContents, referencesInto, type BrokenReference } from "./inventory";
 import { normalizeAssetPath, normalizePath } from "./pages/path";
-import { privatePaths, scopeOf } from "./privacy";
+import { allowed, privatePaths, scopeOf } from "./privacy";
 import {
   findInPages,
   getStoredPage,
@@ -37,6 +38,8 @@ import type { Asset, Collection, Page } from "./types";
 export type Verb = "copy" | "move" | "delete";
 export type Kind = "page" | "collection" | "asset";
 export type Scope = Kind | "bundle";
+// What becomes of the files a page never published was hiding when it goes and they stay.
+export type HiddenFiles = "delete" | "make_public";
 
 export interface Resource {
   kind: Kind;
@@ -62,6 +65,8 @@ export interface Transfer {
   applied: boolean;
   resources: Resource[];
   breaks: BrokenReference[];
+  // Files the caller chose to let everyone read as the page hiding them went.
+  madePublic: string[];
 }
 
 // One normalizer per kind of path. Asset paths keep their filename whole; the page rules
@@ -140,6 +145,30 @@ async function gather(app: PagesApp, scope: Scope, verb: Verb, from: string): Pr
   return inScope;
 }
 
+// The files only this page hides, which anyone could read once it has gone from here. One the caller may not
+// write is left out: it is behind a private path of its own, and naming it would tell them it is there.
+async function filesLeftOpen(app: PagesApp, page: Page, to: string | null): Promise<Asset[]> {
+  const [before, files] = await Promise.all([pageStates(app), listAssets(app)]);
+  const after: PageStates = new Map(before);
+  after.delete(page.path);
+  if (to !== null && !before.get(to)?.published)
+    after.set(to, { path: to, published: false, servedBefore: servedBeforeAt(before, to, Date.now()) });
+  const open = files.filter((file) => hiddenBy(before, file) === page.path && hiddenBy(after, file) === null);
+  return allowed(app, open, (file) => file.path!, "write");
+}
+
+function refuseLeavingOpen(verb: Verb, page: string, files: Asset[]): never {
+  const one = files.length === 1;
+  throw new EndpointError(
+    400,
+    `${files.map((file) => file.path).join(", ")} ${one ? "is" : "are"} hidden until ${page} is published, and would ` +
+      `stay behind for anyone to read. Nothing was changed. ` +
+      (verb === "move" ? `Use move_bundle to take ${one ? "it" : "them"} along, still hidden. Or pass` : "Pass") +
+      ` hidden_files: "delete" to delete ${one ? "it" : "them"} with this call, or hidden_files: "make_public" to let ` +
+      `anyone read ${one ? "it" : "them"}.`,
+  );
+}
+
 function retarget(path: string, from: string, to: string): string {
   return from === to ? path : to + path.slice(from.length);
 }
@@ -153,6 +182,7 @@ export async function planTransfer(
     to?: string;
     overwrite?: boolean;
     ifRev?: number;
+    hiddenFiles?: HiddenFiles;
   },
 ): Promise<{
   transfer: Transfer;
@@ -217,6 +247,13 @@ export async function planTransfer(
         `${occupied.length === 1 ? "it" : "them"}, or pick another path.`,
     );
 
+  const [page] = sources.pages;
+  const leftOpen = scope === "page" && verb !== "copy" && !page.published ? await filesLeftOpen(app, page, to) : [];
+  if (leftOpen.length > 0 && input.hiddenFiles === undefined) refuseLeavingOpen(verb, page.path, leftOpen);
+  const madePublic = input.hiddenFiles === "make_public" ? leftOpen.map((file) => file.path!) : [];
+  // With no target, a file goes the way of a delete.
+  if (input.hiddenFiles === "delete") sources.assets.push(...leftOpen);
+
   // A move takes the source path away, so a reference from outside the operation breaks just
   // as surely as it does on a delete. One inside is rewritten, so it does not.
   const doomed = new Set(verb === "copy" ? [] : sources.collections.map((c) => c.path));
@@ -236,7 +273,7 @@ export async function planTransfer(
   ];
 
   return {
-    transfer: { verb, scope, from, to, applied: false, resources, breaks },
+    transfer: { verb, scope, from, to, applied: false, resources, breaks, madePublic },
     sources,
     targets,
   };
@@ -299,6 +336,7 @@ export async function applyTransfer(
   const move = transfer.verb === "move";
   const now = Date.now();
   const writes: Write[] = [];
+  const states = await pageStates(app);
 
   // Everything is read and staged before a single byte is written, so a source that vanishes
   // partway costs no writes and a failed write can be unwound.
@@ -313,6 +351,7 @@ export async function applyTransfer(
       : {
           ...page,
           path: target,
+          servedBefore: page.published ? undefined : arrivesServing(states, transfer.scope, page, target, now),
           createdAt: move ? page.createdAt : (prior?.createdAt ?? now),
           updatedAt: now,
         };
@@ -368,7 +407,7 @@ export async function applyTransfer(
       ...asset,
       key,
       path: target,
-      createdAt: move ? asset.createdAt : now,
+      createdAt: prior?.createdAt ?? (move ? asset.createdAt : now),
     };
     mark(transfer, "asset", asset.path ?? `/${asset.key}`, prior !== null);
     writes.push({
@@ -417,6 +456,13 @@ export async function applyTransfer(
   return { ...transfer, applied: true };
 }
 
+// A page alone is as new to its target as a draft started there. In a bundle its files come with it, so its own
+// date still tells them apart, unless a page there hides files that date would uncover.
+function arrivesServing(states: PageStates, scope: Scope, page: Page, target: string, now: number): number | undefined {
+  if (scope === "page") return servedBeforeAt(states, target, now);
+  return hiderOf(states, target) ? undefined : page.servedBefore;
+}
+
 function mark(
   transfer: Transfer,
   kind: Kind,
@@ -446,6 +492,7 @@ export async function runTransfer(
     overwrite?: boolean;
     confirm?: boolean;
     ifRev?: number;
+    hiddenFiles?: HiddenFiles;
   },
 ): Promise<Transfer> {
   const plan = await planTransfer(app, input);
@@ -502,22 +549,48 @@ export async function restOfBundle(app: PagesApp, transfer: Transfer): Promise<{
   ].filter((entry) => !taken.has(entry.path));
 }
 
-// Moving or copying a resource across the edge of a private path opens it or closes it. Neither shows
-// in the resource list and the dangerous direction is silent, so it is reported the way a broken
-// reference is: named, not refused. A delete has no target and so changes nobody's access.
+// Moving or copying a resource across the edge of a private path opens it or closes it, and so does moving a
+// file to or from under a page never published. Neither shows in the resource list and the dangerous
+// direction is silent, so it is reported the way a broken reference is: named, not refused. What was hidden
+// before is the caller's to pass, read before the transfer ran. Files that stayed are reported too, when
+// the page hiding them went or one arrived over them.
 export async function privacyChanges(
   app: PagesApp,
   transfer: Transfer,
+  hiddenThen: ReadonlyMap<string, string>,
+  hiddenNow: ReadonlyMap<string, string>,
 ): Promise<{ kind: string; path: string; was: string; now: string }[]> {
   if (!transfer.applied) return [];
   const privates = await privatePaths(app);
   const state = (scope: string | null, open: string) => (scope ? `private, under ${scope}` : open);
-  return transfer.resources.flatMap((resource) => {
+  const fileState = (scope: string | null, page: string | undefined) =>
+    state(scope, page ? `hidden until ${page} is published` : "public");
+
+  const touched = new Set(
+    transfer.resources.flatMap((r) => (r.kind === "asset" ? [r.to, ...(transfer.verb === "copy" ? [] : [r.from])] : [])),
+  );
+  const flipped = [...new Set([...hiddenThen.keys(), ...hiddenNow.keys()])].filter(
+    (path) => !touched.has(path) && hiddenThen.has(path) !== hiddenNow.has(path) && scopeOf(privates, path) === null,
+  );
+  const stayed = flipped.map((path) => ({
+    kind: "asset",
+    path,
+    was: fileState(null, hiddenThen.get(path)),
+    now: fileState(null, hiddenNow.get(path)),
+  }));
+
+  const moved = transfer.resources.flatMap((resource) => {
     if (resource.to === null) return [];
     const before = scopeOf(privates, resource.from);
     const after = scopeOf(privates, resource.to);
+    if (resource.kind === "asset") {
+      const [then, now] = [hiddenThen.get(resource.from), hiddenNow.get(resource.to)];
+      if (before === after && (before !== null || !then === !now)) return [];
+      return [{ kind: "asset", path: resource.to, was: fileState(before, then), now: fileState(after, now) }];
+    }
     if (before === after) return [];
     const open = resource.published === false ? "public once published" : "public";
     return [{ kind: resource.kind, path: resource.to, was: state(before, open), now: state(after, open) }];
   });
+  return [...moved, ...stayed];
 }

@@ -56,9 +56,10 @@ export async function pagesView() {
   const home = root?.published ? root : null;
   const rest = pages.filter((p) => p.path !== ROOT && p.path !== "/");
 
-  const remove = (path, question) =>
+  // Files hidden with a page never published go with it, since nothing else would keep them from readers.
+  const remove = (path, question, published = true) =>
     confirmInPlace("Delete", question, async () => {
-      await call("delete_page", { path });
+      await call("delete_page", { path, ...(published ? {} : { hidden_files: "delete" }) });
       flash(`Deleted ${path}.`);
       await render();
     });
@@ -91,7 +92,7 @@ export async function pagesView() {
           el("td", {}, link(p.title, to("/page", { path: p.path })), text("div", p.path, { className: "small muted mono" })),
           el("td", {}, pill(p.format), " ", draftPill(p)),
           el("td", {}, accessCell(p.path, privates)),
-          el("td", { className: "actions" }, p.published ? link("View", p.url, { className: "button", target: "_blank" }) : previewLink(p.path, "Preview"), " ", remove(p.path, `Delete ${p.path} for good`)),
+          el("td", { className: "actions" }, p.published ? link("View", p.url, { className: "button", target: "_blank" }) : previewLink(p.path, "Preview"), " ", remove(p.path, `Delete ${p.path} for good${p.published ? "" : ", with the files only it hides"}`, p.published)),
         ),
       )
     : [el("tr", {}, el("td", { colSpan: 4, className: "muted" }, "Nothing published yet."))];
@@ -313,8 +314,8 @@ export async function pageView(params) {
                 await render();
               }),
             ),
-            confirmInPlace("Discard draft", live.published ? "Throw the draft away and keep the live page" : `Throw the draft away and leave nothing at ${path}`, async () => {
-              await call("discard_draft", { path });
+            confirmInPlace("Discard draft", live.published ? "Throw the draft away and keep the live page" : `Throw the draft away with the files only it hides, and leave nothing at ${path}`, async () => {
+              await call("discard_draft", { path, ...(live.published ? {} : { hidden_files: "delete" }) });
               flash("Draft discarded.");
               if (live.published) await render();
               else location.hash = to("/");

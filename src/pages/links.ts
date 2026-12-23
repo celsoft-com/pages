@@ -1,6 +1,8 @@
 import { listAssets } from "../assets/service";
+import { hiddenFiles } from "../hidden";
 import { listCollections, MANIFEST_PATH, normalizeCollectionPath } from "../data/service";
 import type { PagesApp } from "../pages-app";
+import { allowed } from "../privacy";
 import { normalizeAssetPath, normalizePath, ROOT_BUNDLE } from "./path";
 import { getPage, listPagesForWriter } from "./service";
 
@@ -8,7 +10,8 @@ export interface BrokenLink {
   path: string;
   line: number;
   link: string;
-  // The link names a page the caller may write that was never published, so it breaks for readers only until then.
+  // The link names a page the caller may write that was never published, or a file hidden with one, so it breaks
+  // for readers only until that page is published.
   never_published?: true;
 }
 
@@ -64,6 +67,7 @@ export async function checkLinks(app: PagesApp): Promise<LinkReport> {
   const pages = new Set(summaries.map((page) => page.path));
   const unpublished = new Set(stored.filter((page) => !page.published).map((page) => page.path));
   const assetKeys = new Set(assets.flatMap((asset) => [asset.key, ...(asset.path ? [asset.path] : [])]));
+  const hidden = new Set(await allowed(app, [...(await hiddenFiles(app, assets)).keys()], (path) => path, "write"));
   const collectionPaths = new Set(collections.map((collection) => collection.path));
 
   // The platform knows every route, screen and file; the claims under /p, /preview, /data and
@@ -71,15 +75,17 @@ export async function checkLinks(app: PagesApp): Promise<LinkReport> {
   const resolves = (path: string): boolean => {
     const answer = app.routes.serves(path);
     if (answer !== "page") return answer !== null;
-    // The layout draft's preview answers its writer only, so a reader following a link there gets a 404.
+    // These previews answer a writer only, so a reader following a link there gets a 404.
     if (path === "/preview-layout" || under("/preview-layout", path) !== null) return false;
+    if (under("/preview-assets", path) !== null) return false;
     // /p/root always answers, with a redirect to the home page at /.
     const live = under("/p", path);
     if (live !== null && normalizePath(live) === ROOT_BUNDLE) return true;
     const page = live ?? under("/preview", path);
     if (page !== null) return pages.has(normalizePath(page));
     const asset = under("/assets", path);
-    if (asset !== null) return assetKeys.has(asset.slice(1)) || assetKeys.has(normalizeAssetPath(asset));
+    if (asset !== null)
+      return !hidden.has(normalizeAssetPath(asset)) && (assetKeys.has(asset.slice(1)) || assetKeys.has(normalizeAssetPath(asset)));
     const data = under("/data", path);
     if (data !== null) {
       // A prefix a script adds file names to, such as const BASE = "/data/trip/", stands for the
@@ -95,6 +101,8 @@ export async function checkLinks(app: PagesApp): Promise<LinkReport> {
   };
 
   const namesUnpublished = (path: string): boolean => {
+    const file = under("/assets", path) ?? under("/preview-assets", path);
+    if (file !== null) return hidden.has(normalizeAssetPath(file));
     const page = under("/p", path) ?? under("/preview", path);
     return page !== null && unpublished.has(normalizePath(page));
   };
