@@ -6,7 +6,7 @@ import { buildStamp, describeBuild } from "../build";
 import { countWords, getPage, listPages } from "../pages/service";
 import type { PagesApp } from "../pages-app";
 import { visibleFrom } from "../privacy";
-import type { Page, PageSummary } from "../types";
+import type { LayoutView, Page, PageSummary } from "../types";
 import { escapeHtml } from "./theme";
 
 // The page a template renders for, or null for chrome rendered around something that is not one.
@@ -94,11 +94,11 @@ class CollectionsDrop extends Drop {
 // the request path, and one that never finishes takes the site down with it. The render limit counts
 // waiting too, so each template is read from storage and parsed once per render: Liquid checks a file
 // exists before reading it, and a row rendered in a loop would otherwise be read again on every pass.
-function engine(app: PagesApp): Liquid {
+export function engine(app: PagesApp, view?: LayoutView): Liquid {
   const read = new Map<string, Promise<Page | null>>();
   const named = (file: string): Promise<Page | null> => {
     const path = normalizePath(file);
-    if (!read.has(path)) read.set(path, getPage(app, path));
+    if (!read.has(path)) read.set(path, view ? view.page(path) : getPage(app, path));
     return read.get(path)!;
   };
   const liquid = new Liquid({
@@ -130,18 +130,26 @@ export interface TemplateContext {
   app: PagesApp;
   input: TemplateScope;
   site: { title: string; description: string };
+  // The layout draft, when this render is a preview of it, whose templates stand in for the live ones.
+  view?: LayoutView;
+}
+
+// Throws where renderTemplate shows the error. A file is named in what is thrown.
+export async function renderStrict(source: string, context: TemplateContext, file?: string): Promise<string> {
+  const liquid = engine(context.app, context.view);
+  return liquid.render(liquid.parse(source, file), {
+    page: context.input.page ? pageValue(context.input.page) : null,
+    site: new SiteDrop(context.app, context.input.scope, context.site.title, context.site.description),
+    collections: new CollectionsDrop(context.app, context.input.scope),
+    build: buildValue(context.app),
+  });
 }
 
 // A template that fails renders its error where its output would have gone, so one bad fence costs
 // its own block and not the page around it, and whoever looks at the page sees why.
-export async function renderTemplate(source: string, context: TemplateContext): Promise<string> {
+export async function renderTemplate(source: string, context: TemplateContext, file?: string): Promise<string> {
   try {
-    return await engine(context.app).parseAndRender(source, {
-      page: context.input.page ? pageValue(context.input.page) : null,
-      site: new SiteDrop(context.app, context.input.scope, context.site.title, context.site.description),
-      collections: new CollectionsDrop(context.app, context.input.scope),
-      build: buildValue(context.app),
-    });
+    return await renderStrict(source, context, file);
   } catch (error) {
     return `<pre class="pages-error">Template error: ${escapeHtml((error as Error).message)}</pre>`;
   }

@@ -5,6 +5,7 @@ import { docsPage, referencePage } from "./docs/pages";
 import { favicon } from "./favicon";
 import { getCollection, manifest, MANIFEST_PATH, normalizeCollectionPath } from "./data/service";
 import { contentsHtml, topLevel } from "./pages/contents";
+import { loadLayoutPreview, PREVIEW_ROOT, redirectPage } from "./layout/preview";
 import { normalizeAssetPath, normalizePath, ROOT_BUNDLE } from "./pages/path";
 import { getPage, getStoredPage, listPages, previewOf } from "./pages/service";
 import { type PagesApp, pointsFor, SITE_POINT } from "./pages-app";
@@ -16,13 +17,13 @@ import { expandFences, templateInput } from "./render/template";
 import { layout } from "./render/theme";
 import { assetFile } from "./store";
 import type { Kind } from "./transfer";
-import type { Page } from "./types";
+import type { LayoutView, Page } from "./types";
 
 export const CACHE = { seconds: 3600 };
 const REST = z.object({ path: z.string() });
 
 // Every route is gated where its path sits: by the private path at or above it, or by the site.
-const at = (normalize: (raw: string) => string, level: "read" | "write" = "read") => ({
+const at = (normalize: (raw: string) => string, level: "read" | "write" | "manage" = "read") => ({
   point: ({ path }: { path: string }) => pointsFor(normalize(path)),
   level,
 });
@@ -36,26 +37,30 @@ async function movedOrMissing(app: PagesApp, kind: Kind, path: string, shown: st
   throw notFound(shown);
 }
 
-// Markdown is themed and runs its templates; HTML is served exactly as written.
-async function rendered(app: PagesApp, stored: Page, gate: { point: string | null }): Promise<string> {
+type Gate = { point: string | null };
+
+// Markdown is themed and runs its templates; HTML is served exactly as written. A view is the layout draft.
+async function rendered(app: PagesApp, stored: Page, gate: Gate, view?: LayoutView): Promise<string> {
   if (stored.contentType === "html") return stored.body;
-  const { chrome, context } = await loadChrome(app, templateInput(stored, scopeOfPoint(gate.point)));
+  const { chrome, context } = await loadChrome(app, templateInput(stored, scopeOfPoint(gate.point)), view);
   const content = await expandFences(stored.body, context, renderMarkdown);
   return layout({ title: stored.title, chrome, content });
 }
 
 // The page at /root is the home page; without one, / is the directory of the site's top-level pages.
+async function homeHtml(app: PagesApp, gate: Gate, view?: LayoutView): Promise<string> {
+  const stored = await (view ? view.page(ROOT_BUNDLE) : getPage(app, ROOT_BUNDLE));
+  if (stored) return rendered(app, stored, gate, view);
+  const { chrome } = await loadChrome(app, templateInput(null), view);
+  return contentsHtml({ chrome, pages: await publicOnly(app, topLevel(await listPages(app)), (p) => p.path) });
+}
+
 const home = page({
   path: "/",
   routes: {
     "/": route(
       { access: { point: () => pointsFor(ROOT_BUNDLE), level: "read" }, cache: CACHE },
-      async (_params, app, _request, gate) => {
-        const stored = await getPage(app, ROOT_BUNDLE);
-        if (stored) return rendered(app, stored, gate);
-        const { chrome } = await loadChrome(app, templateInput(null));
-        return contentsHtml({ chrome, pages: await publicOnly(app, topLevel(await listPages(app)), (p) => p.path) });
-      },
+      (_params, app, _request, gate) => homeHtml(app, gate),
     ),
   },
 });
@@ -120,6 +125,43 @@ const preview = page({
   },
 });
 
+// The live site wearing the layout draft, under the same addresses with a prefix. It takes manage, as changing
+// the site's head does, since the draft holds one; to anyone else it is the 404 of a path with nothing there.
+// It is never kept, and only it reads the draft, so /p, / and /assets cannot show one.
+const previewHome = async (app: PagesApp, gate: Gate) => {
+  const preview = await loadLayoutPreview(app);
+  return redirectPage(app, preview, await homeHtml(app, gate, preview.view), "/");
+};
+
+const layoutPreview = page({
+  path: PREVIEW_ROOT,
+  routes: {
+    "/": route({ access: { point: () => pointsFor(ROOT_BUNDLE), level: "manage" } }, (_params, app, _request, gate) =>
+      previewHome(app, gate),
+    ),
+    "/p/*path": route({ params: REST, access: at(normalizePath, "manage") }, async ({ path: raw }, app, _request, gate) => {
+      const path = normalizePath(raw);
+      if (path === ROOT_BUNDLE) return previewHome(app, gate);
+      const preview = await loadLayoutPreview(app);
+      const stored = await preview.view.page(path);
+      if (!stored) throw notFound(`${PREVIEW_ROOT}/p${path}`);
+      return redirectPage(app, preview, await rendered(app, stored, gate, preview.view), `/p${path}`);
+    }),
+    // A file the draft does not change is at /assets: a drafted stylesheet's relative address still finds it.
+    "/assets/*path": route({ params: REST, access: at(normalizeAssetPath, "manage") }, async ({ path: raw }, app, request) => {
+      const path = normalizeAssetPath(raw);
+      const file = (await loadLayoutPreview(app)).files.get(path);
+      // The platform sends only an HTML string out as no-store, and a browser must not keep these either.
+      const headers = { "cache-control": "no-store" };
+      if (file) return new Response(file.text, { headers: { ...headers, "content-type": file.contentType } });
+      return new Response(null, {
+        status: 302,
+        headers: { ...headers, location: `/assets${encodeURI(path)}${new URL(request.url).search}` },
+      });
+    }),
+  },
+});
+
 // The icon sits in the /root folder, so it is gated where the home page is.
 const icon = page({
   path: "/favicon.ico",
@@ -147,4 +189,4 @@ const docs = page({
   },
 });
 
-export const servedPages = [home, pages, data, assets, preview, icon, docs];
+export const servedPages = [home, pages, data, assets, preview, layoutPreview, icon, docs];

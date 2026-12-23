@@ -2,6 +2,7 @@ import { assetEndpoints } from "./assets";
 import { dataEndpoints } from "./data";
 import { directoryEndpoints } from "./directory";
 import { geoEndpoints } from "./geo";
+import { layoutEndpoints } from "./layout";
 import { pageEndpoints } from "./pages";
 import { privacyEndpoints } from "./privacy";
 import { redirectEndpoints } from "./redirects";
@@ -19,6 +20,7 @@ export const ENDPOINT_GROUPS = {
   Maps: geoEndpoints,
   Redirects: redirectEndpoints,
   Site: siteEndpoints,
+  Layout: layoutEndpoints,
 };
 
 export const endpoints = {
@@ -31,4 +33,5 @@ export const endpoints = {
   ...privacyEndpoints,
   ...geoEndpoints,
   ...redirectEndpoints,
+  ...layoutEndpoints,
 };

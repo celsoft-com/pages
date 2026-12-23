@@ -1,6 +1,6 @@
 import { id, timestamps } from "@celsoft/platform/schema";
-import { jsonb, pgTable, text } from "drizzle-orm/pg-core";
-import type { Asset, CollectionSummary, PageSummary } from "./types";
+import { jsonb, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import type { Asset, CollectionSummary, LayoutPart, PageSummary } from "./types";
 
 // The app's tables. After changing them, run `npx @celsoft/platform db generate` and commit drizzle/.
 
@@ -44,3 +44,19 @@ export const privateRedirects = pgTable("private_redirects", {
   path: text("path").notNull(),
   ...timestamps(),
 });
+
+// Each changed piece of the layout draft, and each piece the last publish replaced, kept here and never
+// beside the live pages, files and settings, so nothing that reads those can show one; see layout/service.ts.
+// Content is null for a piece that is not there. Base is a hash of the live piece the content was made from.
+export const layoutPieces = pgTable(
+  "layout_pieces",
+  {
+    copy: text("copy").$type<"draft" | "previous">().notNull(),
+    part: text("part").$type<LayoutPart>().notNull(),
+    path: text("path").notNull(),
+    content: text("content"),
+    base: text("base"),
+    ...timestamps(),
+  },
+  (table) => [primaryKey({ columns: [table.copy, table.part, table.path] })],
+);

@@ -284,7 +284,7 @@ export const same = (a, b) => canonical(a) === canonical(b);
 // Where a reader opens a path: the same rule as src/pages/path.ts pageHref, which the site's own
 // templates use, so a rewritten link and a link a template builds always agree.
 const SERVED_AS_IS = [
-  "/assets", "/data", "/docs", "/p", "/preview", "/admin", "/api", "/login", "/signup", "/forgot", "/reset",
+  "/assets", "/data", "/docs", "/p", "/preview", "/preview-layout", "/admin", "/api", "/login", "/signup", "/forgot", "/reset",
   "/consent", "/invites", "/tokens", "/mcp", "/.well-known", "/favicon.ico", "/robots.txt",
 ];
 export function pageHref(value) {

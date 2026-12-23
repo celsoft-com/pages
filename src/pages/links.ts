@@ -71,6 +71,8 @@ export async function checkLinks(app: PagesApp): Promise<LinkReport> {
   const resolves = (path: string): boolean => {
     const answer = app.routes.serves(path);
     if (answer !== "page") return answer !== null;
+    // The layout draft's preview answers its writer only, so a reader following a link there gets a 404.
+    if (path === "/preview-layout" || under("/preview-layout", path) !== null) return false;
     // /p/root always answers, with a redirect to the home page at /.
     const live = under("/p", path);
     if (live !== null && normalizePath(live) === ROOT_BUNDLE) return true;

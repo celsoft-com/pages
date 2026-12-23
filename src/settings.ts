@@ -13,14 +13,17 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   theme: "default",
 };
 
-export async function getSettings(app: PagesApp): Promise<SiteSettings> {
-  const [row] = await app.db.select().from(siteValues).where(eq(siteValues.key, KEY));
+// A caller writing settings inside a transaction passes it as db.
+type Db = Pick<PagesApp["db"], "select" | "insert">;
+
+export async function getSettings(app: PagesApp, db: Db = app.db): Promise<SiteSettings> {
+  const [row] = await db.select().from(siteValues).where(eq(siteValues.key, KEY));
   return { ...DEFAULT_SETTINGS, ...((row?.value as Partial<SiteSettings> | undefined) ?? {}) };
 }
 
-export async function saveSettings(app: PagesApp, update: Partial<SiteSettings>): Promise<SiteSettings> {
-  const next = { ...(await getSettings(app)), ...update };
-  await app.db
+export async function saveSettings(app: PagesApp, update: Partial<SiteSettings>, db: Db = app.db): Promise<SiteSettings> {
+  const next = { ...(await getSettings(app, db)), ...update };
+  await db
     .insert(siteValues)
     .values({ key: KEY, value: next })
     .onConflictDoUpdate({ target: siteValues.key, set: { value: next } });

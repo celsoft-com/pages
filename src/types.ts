@@ -84,3 +84,12 @@ export interface SiteSettings {
   footer: string;
   theme: Theme;
 }
+
+// A piece of the layout: one of the four settings, whose path is empty, or a stored template or text asset at a path.
+export type LayoutPart = "head" | "header" | "footer" | "theme" | "template" | "asset";
+
+// What a render reads its settings and templates from when it is not the live site: the layout draft.
+export interface LayoutView {
+  site: SiteSettings;
+  page: (path: string) => Promise<Page | null>;
+}
