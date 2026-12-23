@@ -16,7 +16,7 @@ Writing a page is not a code change and does not need one.
 
 ## How it runs
 
-pages is an app on [@celsoft/platform](https://www.npmjs.com/package/@celsoft/platform), which
+pages is an app on [@celsoft/platform](https://github.com/celsoft-com/platform), which
 provides sign-in, API tokens, the MCP server, storage, the database and deploys. To run your own
 copy, add this repo as an app on your Platform Instance, which sets the site's address.
 
