@@ -87,6 +87,14 @@ A draft is a working copy beside the live page. Readers keep getting the live pa
 the draft at `/preview/work`, and nothing changes for them until you say publish. See
 [pages](pages.md).
 
+## Changing the layout
+
+> Make the header sticky and the headings dark green, as a draft, and show me.
+
+The header, the stylesheet and anything else that wraps your pages can be drafted together and seen on
+your real pages at `/preview-layout` before a reader sees any of it. Say publish and all of it goes live
+at once; say put the old layout back and it returns. See [layout drafts](layout.md).
+
 ## Maps
 
 > Put a map on /tour with the five stops, and route between them by bike.

@@ -39,7 +39,10 @@ pieces. Something bigger has to be made smaller first.
 
 ## Reading one back
 
-No tool hands back the contents of a file, at either door. A reply is text in the calling agent's
-context, and a three megabyte photograph spent there is one nobody can look at.
+Claude can read a text file, such as a stylesheet, a script, an SVG or JSON, up to 256 KB, and only one
+it could open at its URL. To change a stylesheet without readers seeing it first, ask for a
+[layout draft](layout.md).
 
-To read a stored file, fetch its URL over HTTP and save it. `list_assets` gives every file's URL.
+No tool hands back any other file, at either door. A reply is text in the calling agent's context, and a
+three megabyte photograph spent there is one nobody can look at. To read one, fetch its URL over HTTP and
+save it. `list_assets` gives every file's URL.

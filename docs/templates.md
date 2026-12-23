@@ -70,6 +70,7 @@ too, named in the settings, and they see the page they wrap; see [pages](pages.m
 
 A template that fails renders its error in place of its output, so one bad fence costs its own block
 and the rest of the page still renders. There is no build to catch it first, so look at a page after
-changing a template. A loop that runs too long is stopped rather than left to hang the site.
+changing a template, or change it in a [layout draft](layout.md), which names the template and the line and
+can't be published while anything in it is broken. A loop that runs too long is stopped rather than left to hang the site.
 
 HTML pages are served exactly as written and never run a template.

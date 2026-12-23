@@ -64,14 +64,16 @@ schema, `invalidates: "all"` and the `site` access point.
     every collection.
   - `/assets/<path>`: an uploaded file.
   - `/preview/<path>`: a page's working copy.
+  - `/preview-layout`, `/preview-layout/p/<path>` and `/preview-layout/assets/<path>`: the live site
+    wearing the layout draft.
   - `/favicon.ico`: the site icon.
 - **Static files** are `dist/`, served before the Worker: the admin, which Vite builds there, and
   [public/](public)'s files, such as `robots.txt`, which Vite copies in beside it.
 - **Storage:** every page, collection and asset is a file in `app.files`
   ([store.ts](src/store.ts) names them: `pages/<path>.json`, `data/<path>.json`,
   `assets/<key>`), and the file is the truth. Postgres ([schema.ts](src/schema.ts)) holds a summary
-  row per page, collection and asset for listings, and `site_values` for the settings and the
-  owner's instructions.
+  row per page, collection and asset for listings, `site_values` for the settings and the
+  owner's instructions, and `layout_pieces` for the layout draft and the layout before the last publish.
 - **Accounts:** the platform's sign-in at `/login` and `/signup`. Sign-up is by invite, and the
   first account is the owner. Personal API tokens are made at `/tokens`, each capped at a level.
 
@@ -113,6 +115,28 @@ schema, `invalidates: "all"` and the `site` access point.
   `update_page` refuse one rather than fall back to its draft, so an older client can neither publish it nor
   copy it out as live. A transfer keeps it unpublished, leaves no redirect, since that would name it to
   everyone, and over a live page makes it that page's working copy, never taking the live one down.
+- **The layout draft is kept apart from everything it would change.** One set of pieces, each the whole new
+  content of the head, header, footer or theme, a stored template or a text asset, sits in `layout_pieces` until
+  it is published ([layout/service.ts](src/layout/service.ts)). No page, asset row or setting ever holds one, so
+  nothing built on those can show it; only the `/preview-layout` routes and the layout tools read the table.
+  Everything about it takes `manage` on the site, as `set_site_info` does, because it holds the head, and each
+  template or file also takes `write` on its own path. The routes are gated at `manage` on the page's or file's
+  path, which only the owner is ever granted on a private one. Saving, editing and discarding set
+  `invalidates: []`: they change nothing a reader is served, and an editor saves as somebody types. A template's
+  own page draft is a different thing: neither the preview nor a publish touches it, and `get_layout_draft` says
+  when there is one. A new reader surface adds its question to `seenBy` in
+  [layout.test.ts](src/endpoints/layout.test.ts).
+- **A layout publish is a swap, and a restore is the same swap.** `swap` in
+  [layout/service.ts](src/layout/service.ts) writes the files together, then the settings and the record in one
+  transaction, and keeps what it replaced as `previous`, so restoring twice goes forward again. Storage and the
+  database share no transaction, so a failure writes everything back and then calls `app.cache.clear()`, since a
+  failed endpoint empties nothing. Each piece carries a hash of the live content it was made from, and one that
+  no longer matches is refused with a 409 unless `overwrite` is passed. Broken Liquid is saved and reported by
+  [check.ts](src/layout/check.ts), and refuses the publish.
+- **A preview sends only drafted files to a draft.** [preview.ts](src/layout/preview.ts) rewrites, in the finished
+  HTML and in stylesheets and scripts, each address that resolves to a drafted file, and to a live stylesheet or
+  script that leads to one. Everything else stays at `/assets`, and the preview's asset route redirects there for whatever the draft
+  does not change. An address a script assembles from pieces cannot be found.
 - **Page meta is strings, beside the body.** `meta` is facts about a page that are not its content, returned in
   the summary so a listing reads no bodies. Values are strings only; `path` and `title` are refused as keys
   because the page already has them, and a key is an identifier because it is also a CSS class and a template
@@ -219,11 +243,13 @@ schema, `invalidates: "all"` and the `site` access point.
   reads: a working copy (`get_page` with `draft`, and `has_draft`, which is false to a reader, as `/preview` is a
   404), `get_instructions`, `check_links` and `list_redirects` name private and unpublished work, and `geocode`
   calls out on the site's account. A new site-level tool that returns paths owes the same filter.
-- **Bytes leave by HTTP, never through a tool.** A tool result is text in the calling agent's context, so an
-  asset's bytes never come back that way: `/assets/<path>` is the only way to read one, and `list_assets` hands
-  out the URLs. `upload_asset` is the one tool taking bytes in, through the platform's `upload()` input field:
+- **Bytes leave by HTTP, and only text through a tool.** A tool result is text in the calling agent's context, so
+  a binary asset never comes back that way: `/assets/<path>` is the only way to read one, and `list_assets` hands
+  out the URLs. `get_asset` returns a text file, because a client with no HTTP of its own, such as a Claude
+  artifact, could not change a stylesheet otherwise: `assetText` in [service.ts](src/assets/service.ts) refuses one
+  whose type is not text, whose bytes are not UTF-8 or that is over `MAX_TEXT`, and the gate is the file's own. `upload_asset` is the one tool taking bytes in, through the platform's `upload()` input field:
   multipart form data over the API, base64 from an MCP client, and the size checked by the platform before the
-  handler runs, so both doors arrive as the same `File`. Never add a tool that returns bytes, and never build an
+  handler runs, so both doors arrive as the same `File`. Never add a tool that returns binary bytes, and never build an
   upload route by hand or take base64 in a JSON field.
 - **Every URL the site hands out comes from `APP_URL`.** `urlFor` and `dataUrl` in
   [shared.ts](src/endpoints/shared.ts) build them from `app.env.APP_URL`, the address of whichever deploy is
@@ -233,8 +259,10 @@ schema, `invalidates: "all"` and the `site` access point.
   [serve.ts](src/serve.ts), and `invalidates: "all"` in [worker.ts](src/worker.ts) empties every kept page once
   any write endpoint succeeds, over the API and MCP alike. It is blind to what changed because a template reads
   across the site, so no write can name every page it touched, and a rule that each write must announce itself is
-  one a write will forget. A GET endpoint empties nothing. The preview route is never kept. Never call
-  `app.cache` from an endpoint, and never write a `cache-control` header by hand: the platform owns both.
+  one a write will forget. A GET endpoint empties nothing, nor does a write to the layout draft. The preview routes are never kept.
+  Never call `app.cache` from an endpoint, and never write a `cache-control` header by hand: the platform owns
+  both. The exceptions are a layout publish that failed and was put back, and the `no-store` on a layout
+  preview's files, which the platform adds only to HTML.
 - **Templates are Liquid, and they run on the server.** [template.ts](src/render/template.ts) is the whole engine:
   a ```` ```pages ```` fence in a markdown page, and the header and footer templates, render through `liquidjs`
   with `page`, `site.pages` and `collections[...]` in scope, each read lazily and once per render. Liquid was
@@ -379,7 +407,7 @@ schema, `invalidates: "all"` and the `site` access point.
   the site at its lasting address when the target is a temporary one, and items are written with `overwrite`,
   since the source is authoritative and a cut-off run may have left them. It compares everything with what
   the target holds and writes only a difference, so it is fixed and run again rather than reset, and it deletes
-  nothing: what only the target holds is reported. Share links cannot move, since a site keeps only their hashes.
+  nothing: what only the target holds is reported. A layout draft is not carried. Share links cannot move, since a site keeps only their hashes.
   `--rewrite-links` moves internal links in content and templates to this site's scheme, pages under `/p`,
   and lists each one: a literal link takes its `/p` form, `/{{ x }}` becomes `/p/{{ x }}`, and a link a template
   computes gains `| page_url`. It is a step of a migration from a site that served pages at their own paths,

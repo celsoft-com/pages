@@ -114,8 +114,9 @@ export const siteEndpoints = {
         "ordinary html page holding a fragment, for example /root/chrome/header, named here by its path and edited " +
         "like any other page. A field left out is kept, and a field passed is replaced whole, so read the current " +
         "chrome with get_site first. " +
-        "Chrome is live code on every themed page the moment it is saved, with no preview and no validation: a broken " +
-        "tag in the header breaks every page at once. It never touches an HTML page, which is served exactly as written. " +
+        "Chrome is live code on every themed page the moment it is saved here, with no preview and no validation: a broken " +
+        "tag in the header breaks every page at once. To see a change to the head, header, footer, theme, a template or " +
+        "a stylesheet on real pages before readers do, use save_layout_draft instead. It never touches an HTML page, which is served exactly as written. " +
         "Moving or deleting a template page does not update these names, and a name pointing at nothing renders the " +
         "built-in piece. Links between pages belong in the header template if the owner wants a nav on every page; the " +
         "site draws none of its own.",

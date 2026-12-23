@@ -22,7 +22,8 @@ page. It sees the page it wraps, so a nav can mark where the reader is. Leave
 the header or footer empty to keep the built-in one, or set the theme to none to drop the built-in
 styles and chrome altogether, so the page is your head, your header, the content and your footer.
 A nav on every page goes in the header template. Chrome is live on every markdown page the moment
-it is saved, so a broken tag in it breaks all of them at once. Ask Claude to set it. Moving a
+it is saved, so a broken tag in it breaks all of them at once. Ask Claude to change it as a
+[layout draft](layout.md) and look at it on your pages first. Moving a
 template page does not update the name, and a name pointing at nothing falls back to the built-in
 piece.
 
