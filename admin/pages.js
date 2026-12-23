@@ -44,9 +44,16 @@ function accessCell(path, privates) {
   );
 }
 
+// What a page is to readers beyond its live copy: nothing yet, or a newer draft beside it.
+const draftPill = (page) => (!page.published ? pill("never published", true) : page.has_draft ? pill("draft", true) : null);
+
+const previewLink = (path, label) => link(label, `/preview${path}`, { className: "button", target: "_blank" });
+
 export async function pagesView() {
   const [{ pages }, { private: privates }] = await Promise.all([call("list_pages", {}), call("list_shares", {})]);
-  const home = pages.find((p) => p.path === ROOT);
+  const root = pages.find((p) => p.path === ROOT);
+  // Until the page at /root is published, / still serves the contents.
+  const home = root?.published ? root : null;
   const rest = pages.filter((p) => p.path !== ROOT && p.path !== "/");
 
   const remove = (path, question) =>
@@ -63,15 +70,15 @@ export async function pagesView() {
         "tr",
         {},
         el("td", {}, link(home.title, to("/page", { path: ROOT })), text("div", "/ · your home page, stored at /root", { className: "small muted mono" })),
-        el("td", {}, pill(home.format), home.has_draft ? pill("draft", true) : null),
+        el("td", {}, pill(home.format), draftPill(home)),
         el("td", {}, accessCell(ROOT, privates)),
         el("td", { className: "actions" }, link("View", "/", { className: "button", target: "_blank" }), " ", remove(ROOT, "Delete the home page and list every page at / again")),
       )
     : el(
         "tr",
         {},
-        el("td", {}, "Contents", text("div", "Every public page, listed automatically. ", { className: "small muted" }, link("Write a home page", to("/page", { path: ROOT })))),
-        el("td", {}, pill("generated")),
+        el("td", {}, "Contents", el("div", { className: "small muted" }, "Every public page, listed automatically. ", link(root ? "Finish the home page draft" : "Write a home page", to("/page", { path: ROOT })))),
+        el("td", {}, pill("generated"), root ? [" ", draftPill(root)] : null),
         el("td", {}, accessCell(ROOT, privates)),
         el("td", { className: "actions" }, link("View", "/", { className: "button", target: "_blank" })),
       );
@@ -82,9 +89,9 @@ export async function pagesView() {
           "tr",
           {},
           el("td", {}, link(p.title, to("/page", { path: p.path })), text("div", p.path, { className: "small muted mono" })),
-          el("td", {}, pill(p.format), p.has_draft ? [" ", pill("draft", true)] : null),
+          el("td", {}, pill(p.format), " ", draftPill(p)),
           el("td", {}, accessCell(p.path, privates)),
-          el("td", { className: "actions" }, link("View", p.url, { className: "button", target: "_blank" }), " ", remove(p.path, `Delete ${p.path} for good`)),
+          el("td", { className: "actions" }, p.published ? link("View", p.url, { className: "button", target: "_blank" }) : previewLink(p.path, "Preview"), " ", remove(p.path, `Delete ${p.path} for good`)),
         ),
       )
     : [el("tr", {}, el("td", { colSpan: 4, className: "muted" }, "Nothing published yet."))];
@@ -255,9 +262,11 @@ export async function pageView(params) {
   const path = params.get("path");
   if (!path) return newPageView();
 
-  const live = await call("get_page", { path }).catch((error) => (error.status === 404 || error.status === 400 ? null : Promise.reject(error)));
+  // Without draft, get_page answers only a published page, so one never published is asked for as its draft.
+  const read = (input) => call("get_page", input).catch((error) => (error.status === 404 || error.status === 400 ? null : Promise.reject(error)));
+  const live = (await read({ path })) ?? (await read({ path, draft: true }));
   if (!live) return newPageView(path);
-  const working = live.has_draft ? await call("get_page", { path, draft: true }) : live;
+  const working = live.published && live.has_draft ? await call("get_page", { path, draft: true }) : live;
 
   const editor = form(
     [
@@ -268,13 +277,13 @@ export async function pageView(params) {
     [
       submit("Publish", "publish", { className: "primary" }),
       submit("Save as draft", "draft"),
-      live.has_draft ? link("Preview the draft", `/preview${path === ROOT ? "/root" : path}`, { className: "button", target: "_blank" }) : null,
+      live.has_draft ? previewLink(path, "Preview the draft") : null,
     ],
     async ({ title, content, meta }, action) => {
       const changes = { path, title, content, meta: metaChanges(working.meta, parseMeta(meta)) };
       if (action === "draft") {
         await call("update_page", { ...changes, draft: true });
-        flash("Draft saved. Readers still see the live page.");
+        flash(live.published ? "Draft saved. Readers still see the live page." : "Draft saved. The page is still unpublished.");
       } else if (live.has_draft) {
         await call("update_page", { ...changes, draft: true });
         await call("publish_draft", { path });
@@ -292,22 +301,23 @@ export async function pageView(params) {
         el(
           "div",
           { className: "row spread" },
-          text("span", "This page has a draft. The editor shows it; readers see the live page."),
+          text("span", live.published ? "This page has a draft. The editor shows it; readers see the live page." : "This page has never been published. Until it is, readers find nothing here."),
           el(
             "span",
             { className: "row" },
             button(
-              "Publish draft",
+              live.published ? "Publish draft" : "Publish page",
               attempt(async () => {
                 await call("publish_draft", { path });
-                flash("Draft published.");
+                flash("Published.");
                 await render();
               }),
             ),
-            confirmInPlace("Discard draft", "Throw the draft away and keep the live page", async () => {
+            confirmInPlace("Discard draft", live.published ? "Throw the draft away and keep the live page" : `Throw the draft away and leave nothing at ${path}`, async () => {
               await call("discard_draft", { path });
               flash("Draft discarded.");
-              await render();
+              if (live.published) await render();
+              else location.hash = to("/");
             }),
           ),
         ),
@@ -324,7 +334,7 @@ export async function pageView(params) {
       el(
         "span",
         { className: "row" },
-        link("View", path === ROOT ? "/" : `/p${path}`, { className: "button", target: "_blank" }),
+        live.published ? link("View", path === ROOT ? "/" : `/p${path}`, { className: "button", target: "_blank" }) : null,
         link("Move", to("/move", { path }), { className: "button" }),
       ),
     ),
@@ -350,15 +360,16 @@ function newPageView(path = "") {
           field("Content: markdown, or a whole HTML document", area("content", "", { className: "body", required: true })),
           field("Meta, one name: value per line", area("meta")),
         ],
-        submit("Publish", "", { className: "primary" }),
-        async ({ path: raw, title, content, meta }) => {
+        [submit("Publish", "publish", { className: "primary" }), submit("Save as draft", "draft")],
+        async ({ path: raw, title, content, meta }, action) => {
           const made = await call("publish_page", {
             path: raw,
             content,
             ...(title.trim() ? { title: title.trim() } : {}),
             meta: parseMeta(meta),
+            ...(action === "draft" ? { draft: true } : {}),
           });
-          flash(`Published at ${made.path}.`);
+          flash(made.published ? `Published at ${made.path}.` : `Draft saved at ${made.path}. Only you can see it until you publish it.`);
           location.hash = to("/page", { path: made.path });
         },
       ),
