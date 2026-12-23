@@ -201,6 +201,17 @@ describe("caching", () => {
     expect(await (await t.fetch("/p/about")).text()).toContain("Changed");
   });
 
+  it("keeps one copy whatever the query, and still asks a private path's gate first", async () => {
+    await call("publish_page", { path: "/about", content: "# About" });
+    await t.fetch("/p/about");
+    expect((await t.fetch("/p/about?v=1")).headers.get("platform-cache")).toBe("hit");
+
+    await call("set_privacy", { path: "/about", private: true });
+    expect((await t.as(owner).fetch("/p/about?v=1")).status).toBe(200);
+    expect((await t.as(owner).fetch("/p/about?v=2")).headers.get("platform-cache")).toBe("hit");
+    for (const url of ["/p/about", "/p/about?v=1", "/p/about?v=2"]) expect((await t.fetch(url)).status, url).toBe(404);
+  });
+
   it("never keeps a draft preview", async () => {
     await call("publish_page", { path: "/about", content: "# About" });
     await t.as(owner).fetch("/preview/about");

@@ -19,6 +19,8 @@ const refusal = (promise: Promise<unknown>): Promise<string | null> =>
     () => null,
     (error) => `${(error as { status: number }).status} ${(error as Error).message}`,
   );
+// One transparent pixel.
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 const photo = () => new File(["JPEG"], "Photo.JPG", { type: "image/jpeg" });
 
 describe("list_assets", () => {
@@ -41,6 +43,28 @@ describe("upload_asset", () => {
     expect(served.headers.get("content-type")).toBe("image/jpeg");
     expect(await served.text()).toBe("JPEG");
     expect((await call("list_assets", {})).assets).toMatchObject([{ path: "/trip/images/photo.jpg", bytes: 4 }]);
+  });
+
+  it("takes a small PNG from an MCP client and stores it", async () => {
+    const client = t.as(owner);
+    const { result: listed } = (await client.mcp("tools/list")) as any;
+    const tool = listed.tools.find((x: { name: string }) => x.name === "upload_asset");
+    expect(tool.inputSchema.properties.file).toMatchObject({
+      type: "object",
+      properties: { name: { type: "string" }, type: { type: "string" }, base64: { type: "string" } },
+    });
+
+    const reply = (await client.mcp("tools/call", {
+      name: "upload_asset",
+      arguments: { file: { name: "dot.png", type: "image/png", base64: PNG }, path: "/trip/dot.png" },
+    })) as any;
+    expect(reply.error).toBeUndefined();
+    expect(reply.result.isError, JSON.stringify(reply.result)).toBeFalsy();
+
+    const served = await t.fetch("/assets/trip/dot.png");
+    expect([served.status, served.headers.get("content-type")]).toEqual([200, "image/png"]);
+    expect(Buffer.from(await served.arrayBuffer()).toString("base64")).toBe(PNG);
+    expect((await call("list_assets", {})).assets).toMatchObject([{ path: "/trip/dot.png", filename: "dot.png" }]);
   });
 
   it("stores a file with no path under a hash of its bytes", async () => {

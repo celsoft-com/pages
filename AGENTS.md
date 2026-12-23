@@ -6,7 +6,7 @@
 This app is built on @celsoft/platform. Before changing it, read the skills the installed version
 ships, starting with `node_modules/@celsoft/platform/skills/celsoft-platform/SKILL.md`; every
 skill is a `SKILL.md` under `node_modules/@celsoft/platform/skills/`, also copied to
-`.claude/skills/`. To set the app up or deploy it for the first time, follow
+`.claude/skills/`. To create the app or get it deployed, follow
 `celsoft-platform-setup`. They match the installed version, so read them again after an
 upgrade. This block is rewritten on install; edit outside it.
 <!-- @celsoft/platform:end -->
@@ -22,12 +22,16 @@ mise run install      # npm dependencies, skipped when current
 mise run typecheck
 mise run test         # the suite once, in parallel; args pass through, e.g. -- src/transfer.test.ts
 mise run build        # typecheck and build the admin into dist/, as every deploy does
-mise run platform -- <command>   # any @celsoft/platform command, e.g. upgrade, previews
+mise run platform -- <command>   # any @celsoft/platform command, e.g. dev, upgrade
 ```
 
 Tasks are executable zsh files under [mise-tasks/](mise-tasks), never an inline `[tasks]` table;
 [_lib.sh](mise-tasks/_lib.sh) is sourced, not run, so it carries no `+x`. The npm scripts still
 work and the tasks call them, so there is one definition of each command.
+
+`mise run platform -- dev` runs the site on a local Postgres of its own, kept between runs, with the
+app's own secrets from `.dev.vars`. `.env.secrets` is not one of its files: it holds only the tokens
+`mise run migrate` and `mise run verify-content` read, so ignore `dev`'s advice to rename it.
 
 Tests run the platform's real runtime through `testApp` from `@celsoft/platform/testing`, on a
 local Postgres from the `embedded-postgres` dev dependency, with files in memory. Never build a
@@ -100,7 +104,7 @@ schema, `invalidates: "all"` and the `site` access point.
   published page never takes it off the site. `/preview/<path>` renders the working copy, chrome and templates
   included, as a route of its own gated at `write` on the page's path ([serve.ts](src/serve.ts)) and never cached.
   It is a route and not `?preview` because a platform page handler is blind: it cannot tell the owner from a
-  stranger, and the cache keys on the query string, so a query cannot choose who sees what. Anybody who may not
+  stranger, and a query only ever picks a cached copy, never who may see it. Anybody who may not
   write the page gets the platform's one 404 page, the same as for a path with nothing there, so a draft's
   existence never shows. With no build, the preview is the only gate a template meets before a reader, which is
   why `publish_draft` says to look at it first. A direct write to the live page leaves a working copy alone,
@@ -279,7 +283,9 @@ schema, `invalidates: "all"` and the `site` access point.
   [serve.ts](src/serve.ts), and `invalidates: "all"` in [worker.ts](src/worker.ts) empties every kept page once
   any write endpoint succeeds, over the API and MCP alike. It is blind to what changed because a template reads
   across the site, so no write can name every page it touched, and a rule that each write must announce itself is
-  one a write will forget. A GET endpoint empties nothing, nor does a write to the layout draft. The preview routes are never kept.
+  one a write will forget. No kept page's answer depends on a query parameter, so `CACHE` names none and any query
+  gets the one copy; a route that comes to read one names it in `cache.query`, or never sees it. A GET endpoint
+  empties nothing, nor does a write to the layout draft. The preview routes are never kept.
   Never call `app.cache` from an endpoint, and never write a `cache-control` header by hand: the platform owns
   both. The exceptions are a layout publish that failed and was put back, and the `no-store` on a layout
   preview's files, which the platform adds only to HTML.
