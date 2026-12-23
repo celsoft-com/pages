@@ -12,6 +12,13 @@ beforeEach(async () => {
 afterEach(() => t.close());
 
 const call = (name: string, input: Record<string, unknown>) => t.as(owner).call(name, input) as Promise<any>;
+const upload = (path: string, content: string | Uint8Array<ArrayBuffer>, type = "text/css") =>
+  call("upload_asset", { file: new File([content], path.split("/").pop()!, { type }), path });
+const refusal = (promise: Promise<unknown>): Promise<string | null> =>
+  promise.then(
+    () => null,
+    (error) => `${(error as { status: number }).status} ${(error as Error).message}`,
+  );
 const photo = () => new File(["JPEG"], "Photo.JPG", { type: "image/jpeg" });
 
 describe("list_assets", () => {
@@ -61,5 +68,43 @@ describe("upload_asset", () => {
     await expect(t.as(guest).call("upload_asset", { file: photo(), path: "/x.jpg" })).rejects.toMatchObject({
       status: 404,
     });
+  });
+});
+
+describe("get_asset", () => {
+  it("returns a text file, whole or in part", async () => {
+    await upload("/root/site.css", "\uFEFFa {}\nb {}\n");
+    expect(await call("get_asset", { path: "/root/site.css" })).toMatchObject({
+      path: "/root/site.css",
+      content_type: "text/css",
+      content: "\uFEFFa {}\nb {}\n",
+    });
+    expect(await call("get_asset", { path: "/root/site.css", find: "b" })).toMatchObject({
+      total: 3,
+      lines: [{ line: 2, text: "b {}" }],
+    });
+    for (const [name, type] of [["a.js", "text/javascript"], ["a.svg", "image/svg+xml"], ["a.json", "application/json"], ["a.txt", "text/plain"]]) {
+      await upload(`/${name}`, "x", type);
+      expect((await call("get_asset", { path: `/${name}` })).content).toBe("x");
+    }
+  });
+
+  it("refuses a binary file, whatever it calls itself, and one too long", async () => {
+    await upload("/photo.png", new Uint8Array([137, 80, 78, 71]), "image/png");
+    await upload("/fake.css", new Uint8Array([0xff, 0xfe, 0x00]));
+    await upload("/big.css", "x".repeat(256 * 1024 + 1));
+    expect(await refusal(call("get_asset", { path: "/photo.png" }))).toMatch(/^400 .*image\/png, not a text file/);
+    expect(await refusal(call("get_asset", { path: "/fake.css" }))).toMatch(/^400 .*not a text file/);
+    expect(await refusal(call("get_asset", { path: "/big.css" }))).toMatch(/^400 .*262145 bytes/);
+    expect(await refusal(call("get_asset", { path: "/none.css" }))).toBe("400 No asset exists at /none.css");
+  });
+
+  it("refuses a private file the caller may not read, by its path and by its key", async () => {
+    await upload("/trip/notes.txt", "secret", "text/plain");
+    await call("set_privacy", { path: "/trip", private: true });
+    const guest = t.as(await t.signUp("guest@example.com"));
+    expect(await refusal(guest.call("get_asset", { path: "/trip/notes.txt" }))).toMatch(/^404 not found/);
+    expect(await refusal(guest.call("get_asset", { path: "/trip~notes.txt" }))).toMatch(/^400 No asset exists/);
+    expect((await call("get_asset", { path: "/trip/notes.txt" })).content).toBe("secret");
   });
 });

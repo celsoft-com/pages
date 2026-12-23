@@ -21,7 +21,7 @@ function extensionFor(filename: string, contentType: string): string {
   return guess[contentType] ?? "";
 }
 
-async function hashKey(bytes: ArrayBuffer): Promise<string> {
+export async function hashKey(bytes: ArrayBuffer): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)]
     .slice(0, 16)
@@ -135,4 +135,58 @@ export async function deleteAsset(app: PagesApp, raw: string): Promise<boolean> 
   if (!asset) return false;
   await removeAsset(app, asset.key);
   return true;
+}
+
+// The most text a tool reads or takes as one file: a tool's reply is context the client pays for.
+export const MAX_TEXT = 256 * 1024;
+
+const TEXT_TYPE = /^(text\/.+|application\/((x-)?javascript|ecmascript|json|xml|.+\+(json|xml))|image\/svg\+xml)$/i;
+
+// The types a file nobody has uploaded yet may be started as, by its extension.
+const TEXT_EXTENSIONS: Record<string, string> = {
+  ".css": "text/css",
+  ".js": "text/javascript",
+  ".mjs": "text/javascript",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".txt": "text/plain",
+};
+
+export function textTypeFor(path: string): string {
+  const type = TEXT_EXTENSIONS[path.slice(path.lastIndexOf(".")).toLowerCase()];
+  if (!type)
+    throw new EndpointError(
+      400,
+      `${path} is not a text file this can start. Its name must end in ${Object.keys(TEXT_EXTENSIONS).join(", ")}.`,
+    );
+  return type;
+}
+
+export function refuseLongText(where: string, text: string): void {
+  const bytes = new TextEncoder().encode(text).length;
+  if (bytes > MAX_TEXT)
+    throw new EndpointError(400, `${where} is ${bytes} bytes and the most a tool handles as text is ${MAX_TEXT}.`);
+}
+
+// A text file's contents, exactly: decoded only when every byte survives going back.
+export async function assetText(app: PagesApp, asset: Asset): Promise<string> {
+  const name = asset.path ?? `/${asset.key}`;
+  const url = `${app.env.APP_URL}${assetUrlFor(asset)}`;
+  const binary = () =>
+    new EndpointError(400, `${name} is ${asset.contentType}, not a text file. Fetch ${url} over HTTP to read it.`);
+  if (!TEXT_TYPE.test(asset.contentType.split(";")[0].trim())) throw binary();
+  if (asset.size > MAX_TEXT)
+    throw new EndpointError(
+      400,
+      `${name} is ${asset.size} bytes and the most a tool returns is ${MAX_TEXT}. Fetch ${url} over HTTP to read it.`,
+    );
+  const body = await assetBody(app, asset.key);
+  if (!body) throw new EndpointError(400, `No asset exists at ${name}`);
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await new Response(body).arrayBuffer());
+    if (text.includes("\0")) throw binary();
+    return text;
+  } catch {
+    throw binary();
+  }
 }
