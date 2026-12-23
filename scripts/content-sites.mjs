@@ -61,6 +61,15 @@ export class Site {
     const response = await fetch(`${this.url}/api/platform/openapi.json`, { headers: this.headers() });
     if (response.status === 401) throw new SiteError(`${this.url} refused the token (401).`);
     this.legacy = !response.ok;
+    this.document = response.ok ? await response.json() : null;
+  }
+
+  // Whether publish_page can store a page unpublished here. A site from before it could would ignore
+  // draft and put the page live.
+  async takesDrafts() {
+    await this.detect();
+    const body = this.document?.paths?.["/api/v1/publish_page"]?.post?.requestBody?.content?.["application/json"]?.schema;
+    return body?.properties?.draft !== undefined;
   }
 
   async call(tool, args = {}, { read = false } = {}) {
@@ -122,6 +131,15 @@ export class Site {
 
     const fullPages = [];
     for (const summary of pages) {
+      // A page never published has no live copy to read: only its draft, and published false to keep it one.
+      if (summary.published === false) {
+        const draft = await this.read("get_page", { path: summary.path, draft: true });
+        fullPages.push({
+          path: draft.path, published: false, title: "", format: draft.format, meta: {}, content: "",
+          draft: { title: draft.title, format: draft.format, meta: draft.meta ?? {}, content: draft.content },
+        });
+        continue;
+      }
       const live = await this.read("get_page", { path: summary.path });
       const page = { path: live.path, title: live.title, format: live.format, meta: live.meta ?? {}, content: live.content };
       if (live.has_draft) {
@@ -318,10 +336,11 @@ export function rewriteLinks(source, format) {
 
 // The redirect each old page path needs, from a site that served pages at their own paths: the home page
 // and the templates filed under /root were never addresses of their own, and / is unchanged. A private
-// path gets none: a redirect answers anyone, so it would tell a stranger the path is there.
+// path and a page never published get none: a redirect answers anyone, so it would tell a stranger the path is there.
 export function oldPathRedirects(content) {
   const isPrivate = (path) => content.private.some((scope) => path === scope || path.startsWith(`${scope}/`));
   return content.pages
+    .filter((page) => page.published !== false)
     .map((page) => page.path)
     .filter((path) => path !== "/root" && !path.startsWith("/root/") && pageHref(path) !== path && !isPrivate(path))
     .map((path) => ({ from: path, to: pageHref(path) }));

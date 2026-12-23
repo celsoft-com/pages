@@ -65,6 +65,11 @@ async function main() {
   });
   content = migrated.content;
   for (const line of migrated.lines) console.log(line);
+  const unpublished = content.pages.filter((page) => page.published === false);
+  if (unpublished.length && !(await target.takesDrafts()))
+    throw new SiteError(
+      `${target.url} runs a version that cannot keep a page unpublished, so it would put ${unpublished.map((p) => p.path).join(", ")} live. Deploy the current version there first; nothing was written.`,
+    );
   const current = await target.snapshot();
   console.log(`${dry ? "dry run: " : ""}${source.label} -> ${target.url}`);
   console.log(`source: ${summary(content)}`);
@@ -83,6 +88,17 @@ async function main() {
   const pagesThere = new Map(current.pages.map((p) => [p.path, p]));
   for (const page of content.pages) {
     const there = pagesThere.get(page.path);
+    if (page.published === false) {
+      if (there && there.published !== false)
+        notes.push(`${page.path} is live on the target and was never published in the source; its live page is left alone`);
+      if (!same(page.draft, there?.draft ?? null))
+        await write(`unpublished draft ${page.path}`, () =>
+          target.call("publish_page", { path: page.path, ...page.draft, draft: true, overwrite: there !== undefined }),
+        );
+      continue;
+    }
+    // Publishing over a page the target never published replaces its draft, so none is there afterwards.
+    const draftThere = there?.published === false ? null : (there?.draft ?? null);
     const live = { title: page.title, format: page.format, meta: page.meta, content: page.content };
     if (!there)
       await write(`publish page ${page.path}`, () =>
@@ -99,17 +115,17 @@ async function main() {
           overwrite: true,
         }),
       );
-    if (page.draft && !same(page.draft, there?.draft ?? null))
+    if (page.draft && !same(page.draft, draftThere))
       await write(`draft of ${page.path}`, () =>
         target.call("update_page", {
           path: page.path,
           content: page.draft.content,
           title: page.draft.title,
-          meta: withRemovals(there?.draft?.meta ?? page.meta, page.draft.meta),
+          meta: withRemovals(draftThere?.meta ?? page.meta, page.draft.meta),
           draft: true,
         }),
       );
-    if (!page.draft && there?.draft) notes.push(`${page.path} has a draft on the target and none in the source; left alone`);
+    if (!page.draft && draftThere) notes.push(`${page.path} has a draft on the target and none in the source; left alone`);
   }
 
   // From a site that served pages at their own paths: each old address answers with a 301 to the page's
@@ -202,7 +218,8 @@ function withRemovals(before, after) {
 function summary(content) {
   const items = content.collections.reduce((n, c) => n + c.items.length, 0);
   const drafts = content.pages.filter((p) => p.draft).length;
-  return `${content.pages.length} pages (${drafts} with drafts), ${content.collections.length} collections (${items} items), ${content.assets.length} assets, ${content.private.length} private paths, instructions ${content.instructions ? `${content.instructions.length} chars` : "empty"}`;
+  const unpublished = content.pages.filter((p) => p.published === false).length;
+  return `${content.pages.length} pages (${drafts} with drafts, ${unpublished} never published), ${content.collections.length} collections (${items} items), ${content.assets.length} assets, ${content.private.length} private paths, instructions ${content.instructions ? `${content.instructions.length} chars` : "empty"}`;
 }
 
 main().catch((error) => {

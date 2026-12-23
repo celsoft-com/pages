@@ -34,6 +34,8 @@ async function main() {
       problems.push(`page ${page.path}: missing`);
       continue;
     }
+    if ((there.published !== false) !== (page.published !== false))
+      problems.push(`page ${page.path}: ${there.published === false ? "never published on the target" : "live on the target, never published in the source"}`);
     if (there.content !== page.content) problems.push(`page ${page.path}: content differs (${page.content.length} bytes in source, ${there.content.length} on target)`);
     for (const key of ["title", "format"]) if (there[key] !== page[key]) problems.push(`page ${page.path}: ${key} "${there[key]}" is not "${page[key]}"`);
     if (!same(there.meta, page.meta)) problems.push(`page ${page.path}: meta ${canonical(there.meta)} is not ${canonical(page.meta)}`);
@@ -79,12 +81,12 @@ async function main() {
       if (response.status !== 301 || !location.endsWith(to)) problems.push(`redirect ${from}: ${response.status} ${location}, not 301 to ${to}`);
     }
 
-  // A private page's old address must not redirect, signed out: that would name it to anyone.
+  // A private page's old address, or one never published, must not redirect, signed out: that would name it to anyone.
   if (options["redirect-old-paths"])
-    for (const page of want.pages.filter((p) => want.private.some((s) => p.path === s || p.path.startsWith(`${s}/`)))) {
+    for (const page of want.pages.filter((p) => p.published === false || want.private.some((s) => p.path === s || p.path.startsWith(`${s}/`)))) {
       checked++;
       const response = await fetch(`${target.url}${page.path}`, { redirect: "manual", headers: { "user-agent": "pages-migrate/1" } });
-      if (response.status >= 300 && response.status < 400) problems.push(`private ${page.path}: redirects signed out (${response.status})`);
+      if (response.status >= 300 && response.status < 400) problems.push(`hidden ${page.path}: redirects signed out (${response.status})`);
     }
 
   if (have.instructions !== want.instructions) problems.push("instructions differ");
