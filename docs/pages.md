@@ -63,8 +63,13 @@ else the path is empty: it answers the same not-found page as a path nobody ever
 is in no listing and no template, and wraps nothing as a header or footer. A share link
 finds nothing there either. The list of pages shows it to you marked as never published.
 
+The [files under it](assets.md) are hidden with it, and the preview shows them to you. Two kinds are
+missing from the preview until the page is published: one whose address a script puts together in the
+browser, and one that a hidden stylesheet names by its full `/assets` address rather than a relative one.
+
 Publish the draft and the page is live for the first time. Discard it and the page is gone, since a
-draft was all it was. Editing it never publishes it by accident: a change meant for the live page
+draft was all it was. If files only it hides would be left behind, you are asked first whether to
+delete them or make them public. Editing it never publishes it by accident: a change meant for the live page
 is refused while there is none.
 
 [Copying or moving](transfer.md) it keeps it a draft.
@@ -120,7 +125,8 @@ Nothing builds the site, so nothing stops a link to a page that has moved. Ask C
 links, or have it do so after a move or a delete, and every link a page wrote out whole is resolved
 against the pages, [assets](assets.md) and [collections](collections.md) that exist: markdown links,
 `href` and `src` attributes, and quoted `/data` and `/assets` URLs in a script. A link to a page that was never published is
-listed as broken, as it is for a reader, and marked so you know that publishing the page mends it. A link that a
+listed as broken, as it is for a reader, and marked so you know that publishing the page mends it. So is a link
+to a file hidden with such a page. A link that a
 template or a script builds from pieces can't be seen, so the answer says how many links it checked
 rather than promising there are no broken ones.
 

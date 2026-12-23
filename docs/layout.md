@@ -28,7 +28,7 @@ has both.
 The preview is your site at another address. Your home page is at `/preview-layout`, and any other page is
 at `/preview-layout` followed by its usual address, so `/p/about` is at `/preview-layout/p/about`. It shows the
 live page wearing the drafted layout, with the drafted stylesheets and scripts. Every file the draft does
-not change is the live one.
+not change is the live one, and a file [hidden with an unpublished page](assets.md) shows here too.
 
 Look at more than one page: a header that suits a short page may not suit a long one. Links on the
 preview lead to the live site. A file whose address a script puts together from pieces is the live one

@@ -81,6 +81,11 @@ preview. Landing on a live page with `overwrite: true`, it never takes that page
 becomes that page's working copy, in place of any draft there, and the live page stays up until the
 draft is published. Deleting one removes it.
 
+The [files it hides](assets.md) stay hidden when `move_bundle` takes them along. `move_page`,
+`delete_page` and `discard_draft` would leave them behind for anyone to read, so they are refused, naming
+the files, unless `hidden_files` says `delete` or `make_public`. A hidden file you copy or move on its own
+to a path that isn't hidden is public there, and the reply says so under `privacy_changes`.
+
 ## Page content is never rewritten
 
 Pages hardcode the URLs they fetch. There is no reliable way to tell which strings in arbitrary HTML are a
@@ -108,7 +113,7 @@ private content went. Moving something from a public address into a private path
 at all, since anyone following it would learn the new name; the reply says so.
 
 A page that was never published leaves no redirect either, for the same reason: it had no address
-anyone could follow, and a redirect would show that it is there.
+anyone could follow, and a redirect would show that it is there. The same goes for a file hidden with one.
 
 Links on the site's own pages are not redirected around: they are listed in `pages_to_update`, as
 below, because a page should link to where things are.

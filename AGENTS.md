@@ -64,6 +64,7 @@ schema, `invalidates: "all"` and the `site` access point.
     every collection.
   - `/assets/<path>`: an uploaded file.
   - `/preview/<path>`: a page's working copy.
+  - `/preview-assets/<path>`: a file as its writer reads it, hidden or not.
   - `/preview-layout`, `/preview-layout/p/<path>` and `/preview-layout/assets/<path>`: the live site
     wearing the layout draft.
   - `/favicon.ico`: the site icon.
@@ -115,6 +116,23 @@ schema, `invalidates: "all"` and the `site` access point.
   `update_page` refuse one rather than fall back to its draft, so an older client can neither publish it nor
   copy it out as live. A transfer keeps it unpublished, leaves no redirect, since that would name it to
   everyone, and over a live page makes it that page's working copy, never taking the live one down.
+- **A file is hidden with the never-published page it is filed under.** [hidden.ts](src/hidden.ts) is the whole
+  rule: the nearest page at or above the file decides, and while that page was never published `/assets`
+  answers as for an unknown path, uncached, to everyone. A page route is blind and its gate knows only the URL, so
+  the writer reads the file at `/preview-assets`, gated at `write`, never cached and byte for byte, since
+  migrate-content reads it there. Tools give that address as `preview_url`, and both previews rewrite addresses to it
+  ([preview-files.ts](src/preview-files.ts)); one a script assembles in the browser cannot be found, nor
+  can an absolute one inside a hidden stylesheet, since that file is served as it is. `/root` hides
+  nothing, because the whole site's stylesheets are there. `servedBefore` on the page keeps a draft from breaking a
+  live section: when published pages sit under the path as the draft begins, files older than it stay served. It is
+  recorded then and never worked out on a read, or publishing a page under the draft would uncover earlier files;
+  so replacing a file keeps its `createdAt`. Every surface that lists files passes them through `withoutHidden`, and a
+  new one adds its question to [unpublished-files.test.ts](src/endpoints/unpublished-files.test.ts).
+- **A hidden file never becomes public as a side effect.** `discard_draft`, `delete_page` and `move_page` are refused
+  when they would leave files open that only that page hides, unless `hidden_files` says `delete` or `make_public`.
+  The site manager artifact recognizes the refusal by the word `hidden_files` and its two choices, so that
+  wording is pinned by a test. Moving or copying the file itself is what was asked for, so it is done and reported
+  in `privacy_changes`.
 - **The layout draft is kept apart from everything it would change.** One set of pieces, each the whole new
   content of the head, header, footer or theme, a stored template or a text asset, sits in `layout_pieces` until
   it is published ([layout/service.ts](src/layout/service.ts)). No page, asset row or setting ever holds one, so

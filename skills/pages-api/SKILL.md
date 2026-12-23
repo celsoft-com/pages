@@ -115,6 +115,12 @@ under a path the owner has closed answers 404 to everybody without one, byte for
 404 as a file that was never uploaded, so an agent that omits the header cannot tell the two
 apart and will report the asset missing.
 
+**A file under a page never published is a 404 at its URL, with or without a token.** It is hidden until
+that page is published. While it is, `list_assets` and `upload_asset` give a preview address beside the
+URL: fetch that one, with a token that may write the page. Discarding, deleting or moving such a page
+alone is refused while it would leave files open. The refusal names them and the two answers
+`hidden_files` takes; ask the owner which.
+
 **Uploading is the mirror image.** Send the file from disk as above. Never read a binary file into
 the conversation to encode it by hand: the file is the point at which the bytes stop being something
 anyone has to look at.
