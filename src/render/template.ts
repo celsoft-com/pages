@@ -1,4 +1,4 @@
-import { Drop, Liquid } from "liquidjs";
+import { type Context, Drop, type Emitter, Liquid, type Tag } from "liquidjs";
 import { getCollection, normalizeCollectionPath } from "../data/service";
 import { listable } from "../pages/contents";
 import { normalizePath, pageHref } from "../pages/path";
@@ -90,6 +90,37 @@ class CollectionsDrop extends Drop {
   }
 }
 
+const MAX_DEPTH = 100;
+
+declare class RenderingTag extends Tag {
+  render(ctx: Context, emitter: Emitter): Generator<unknown, unknown, unknown>;
+}
+
+// A drafted template that renders itself without end fills memory well before the render limit's time is up,
+// so a draft's render also stops at a depth, and says so. One engine renders one template at a time, in order,
+// so a count of the tags entered and not yet left is how deep it is.
+function limitDepth(liquid: Liquid): void {
+  let depth = 0;
+  for (const name of ["render", "include", "layout"]) {
+    // Typed as the abstract tag, though each of these renders.
+    const Base = liquid.tags[name] as unknown as typeof RenderingTag;
+    liquid.registerTag(
+      name,
+      class extends Base {
+        *render(ctx: Context, emitter: Emitter): Generator<unknown, unknown, unknown> {
+          if (depth >= MAX_DEPTH) throw new Error(`templates render one another more than ${MAX_DEPTH} deep`);
+          depth += 1;
+          try {
+            return yield* super.render(ctx, emitter);
+          } finally {
+            depth -= 1;
+          }
+        }
+      },
+    );
+  }
+}
+
 // Every limit is generous for a page and finite for a loop nobody meant to write: a template runs on
 // the request path, and one that never finishes takes the site down with it. The render limit counts
 // waiting too, so each template is read from storage and parsed once per render: Liquid checks a file
@@ -122,6 +153,7 @@ export function engine(app: PagesApp, view?: LayoutView): Liquid {
     renderLimit: 2000,
     memoryLimit: 5e7,
   });
+  if (view) limitDepth(liquid);
   liquid.registerFilter("page_url", (value: unknown) => pageHref(String(value ?? "")));
   return liquid;
 }

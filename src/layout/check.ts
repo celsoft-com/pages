@@ -1,3 +1,4 @@
+import { type Template, toValueSync } from "liquidjs";
 import { templateInput, engine, renderStrict } from "../render/template";
 import { normalizePath, ROOT_BUNDLE } from "../pages/path";
 import type { PagesApp } from "../pages-app";
@@ -14,7 +15,6 @@ export interface Problem {
 interface Drafted {
   part: LayoutPart;
   path: string;
-  content: string | null;
 }
 
 // What liquidjs throws: a token says where, and the message repeats it at the end.
@@ -23,41 +23,52 @@ interface LiquidFailure extends Error {
 }
 
 const WHERE = /(, file:\S+)?, line:\d+, col:\d+$/;
-const MISSING = /Failed to lookup "([^"]+)"/;
 
-function problemFrom(error: LiquidFailure, template: { path: string; content: string }): Problem {
-  const missing = MISSING.exec(error.message)?.[1];
-  if (missing !== undefined) {
-    const line = template.content.split("\n").findIndex((text) => text.includes(missing)) + 1;
-    return {
-      part: "template",
-      path: template.path,
-      ...(line > 0 ? { line } : {}),
-      message: `it renders ${missing}, and no template is stored or drafted there`,
-    };
+const problemFrom = (error: LiquidFailure, path: string): Problem => ({
+  part: "template",
+  path: error.token?.file ? normalizePath(error.token.file) : path,
+  ...(error.token ? { line: error.token.getPosition()[0] } : {}),
+  message: error.message.replace(WHERE, ""),
+});
+
+// The templates this one renders by name, wherever in it, with the line that does.
+function* rendersIn(templates: Template[]): Generator<{ name: string; line: number }> {
+  for (const template of templates) {
+    const { file } = template as { file?: unknown };
+    if (typeof file === "string") yield { name: normalizePath(file), line: template.token.getPosition()[0] };
+    if (template.children) yield* rendersIn(toValueSync(template.children(false, true)) as Template[]);
   }
-  return {
-    part: "template",
-    path: error.token?.file ? normalizePath(error.token.file) : template.path,
-    ...(error.token ? { line: error.token.getPosition()[0] } : {}),
-    message: error.message.replace(WHERE, ""),
-  };
+}
+
+// Reads each drafted template and every one it leads to, once each: a template may render itself, to draw a
+// tree, and liquidjs's own analysis follows that until memory runs out.
+async function brokenTemplates(app: PagesApp, view: LayoutView, drafted: string[]): Promise<Problem[]> {
+  const found: Problem[] = [];
+  const liquid = engine(app, view);
+  const seen = new Set(drafted);
+  // A set takes additions while it is walked.
+  for (const path of seen) {
+    const page = await view.page(path);
+    if (!page) continue;
+    try {
+      for (const { name, line } of rendersIn(liquid.parse(page.body, path))) {
+        if (seen.has(name)) continue;
+        if (await view.page(name)) seen.add(name);
+        else found.push({ part: "template", path, line, message: `it renders ${name}, and no template is stored or drafted there` });
+      }
+    } catch (error) {
+      found.push(problemFrom(error as LiquidFailure, path));
+    }
+  }
+  return found;
 }
 
 // Everything that would break a reader's page and can be known before one asks for it: a drafted template
 // that does not parse, or renders one that is missing or does not; a header or footer naming nothing; and a
 // header or footer that fails on the home page.
 export async function layoutProblems(app: PagesApp, view: LayoutView, pieces: Drafted[]): Promise<Problem[]> {
-  const found: Problem[] = [];
-  const templates = pieces.filter((piece) => piece.part === "template");
-  for (const { path, content } of templates) {
-    const liquid = engine(app, view);
-    try {
-      await liquid.analyze(liquid.parse(content ?? "", path), { partials: true });
-    } catch (error) {
-      found.push(problemFrom(error as LiquidFailure, { path, content: content ?? "" }));
-    }
-  }
+  const drafted = pieces.flatMap((piece) => (piece.part === "template" ? [piece.path] : []));
+  const found = await brokenTemplates(app, view, drafted);
 
   const named = (["header", "footer"] as const).filter((part) => view.site[part] !== "");
   for (const part of named)
@@ -73,11 +84,9 @@ export async function layoutProblems(app: PagesApp, view: LayoutView, pieces: Dr
       try {
         await renderStrict(template.body, context, template.path);
       } catch (error) {
-        found.push(problemFrom(error as LiquidFailure, { path: template.path, content: template.body }));
+        found.push(problemFrom(error as LiquidFailure, template.path));
       }
     }
   }
-  return found.filter(
-    (one, i) => found.findIndex((other) => JSON.stringify(other) === JSON.stringify(one)) === i,
-  );
+  return found;
 }

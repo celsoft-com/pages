@@ -380,10 +380,49 @@ describe("broken Liquid", () => {
     expect(fixed.problems).toEqual([]);
   });
 
-  it("is found in a header that parses but fails, and in one naming nothing", async () => {
+  it("is not seen in templates that work: one that draws a tree, two that name each other, and Liquid shown as text", async () => {
+    const templates = {
+      "/root/t/tree":
+        '{% if depth < 3 %}{% assign d = depth | plus: 1 %}<i>{{ d }}</i>{% render "/root/t/tree", depth: d %}{% endif %}',
+      "/root/t/a": 'A{% render "/root/t/b" %}',
+      "/root/t/b": '{% if false %}{% render "/root/t/a" %}{% endif %}B',
+      "/root/t/frame": "[{% block body %}{% endblock %}]",
+      "/root/t/framed": '{% layout "/root/t/frame" %}{% block body %}in{% endblock %}',
+      "/root/t/card": '{% for p in pages limit: 2 %}{{ p.title | split: " " | first }}{% endfor %}{% if x %}{% include x %}{% endif %}',
+      [HEADER]:
+        '{% render "/root/t/tree", depth: 0 %}{% render "/root/t/a" %}{% render "/root/t/framed" %}' +
+        '{% raw %}{{ x | nope }}{% endraw %}{% comment %}{% render "/zz" %}{% endcomment %}',
+    };
+    const saved = await call("save_layout_draft", {
+      header: HEADER,
+      templates: Object.entries(templates).map(([path, content]) => ({ path, content })),
+    });
+    expect(saved.problems).toEqual([]);
+    expect(await preview("")).toContain("<i>1</i><i>2</i><i>3</i>AB[in]{{ x | nope }}");
+  });
+
+  it("is found in templates that render one another without end, before memory runs out", async () => {
+    const saved = await call("save_layout_draft", {
+      header: HEADER,
+      templates: [
+        { path: HEADER, content: 'x\n{% render "/root/t/back" %}' },
+        { path: "/root/t/back", content: `{% render "${HEADER}" %}` },
+      ],
+    });
+    expect(saved.problems).toEqual([
+      { part: "template", path: expect.any(String), line: expect.any(Number), message: expect.stringMatching(/more than 100 deep/) },
+    ]);
+    expect(await preview("")).toContain("more than 100 deep");
+    expect(await refusal(call("publish_layout_draft"))).toMatch(/^400 .*more than 100 deep/);
+  });
+
+  it("is found in a header that parses but fails, in a live template a drafted one renders, and in a name", async () => {
     await site();
-    const looped = await call("save_layout_draft", { templates: [{ path: HEADER, content: `\n{% render "${HEADER}" %}` }] });
-    expect(looped.problems.length).toBeGreaterThan(0);
+    const failing = await call("save_layout_draft", { templates: [{ path: HEADER, content: "\n{% render page.nothing %}" }] });
+    expect(failing.problems).toMatchObject([{ part: "template", path: HEADER, line: 2 }]);
+    await call("publish_page", { path: "/root/t/live", content: "x\n\n{% if %}", format: "html" });
+    const nested = await call("save_layout_draft", { templates: [{ path: HEADER, content: '{% render "/root/t/live" %}' }] });
+    expect(nested.problems).toMatchObject([{ part: "template", path: "/root/t/live", line: 3 }]);
     await call("discard_layout_draft");
     expect((await call("save_layout_draft", { footer: "/root/chrome/none" })).problems).toEqual([
       { part: "footer", message: expect.stringContaining("/root/chrome/none") },

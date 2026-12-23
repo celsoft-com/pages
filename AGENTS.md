@@ -132,7 +132,9 @@ schema, `invalidates: "all"` and the `site` access point.
   database share no transaction, so a failure writes everything back and then calls `app.cache.clear()`, since a
   failed endpoint empties nothing. Each piece carries a hash of the live content it was made from, and one that
   no longer matches is refused with a 409 unless `overwrite` is passed. Broken Liquid is saved and reported by
-  [check.ts](src/layout/check.ts), and refuses the publish.
+  [check.ts](src/layout/check.ts), and refuses the publish. It walks the templates itself, each once, and never
+  with liquidjs's `analyze`, which follows a template that renders itself until memory runs out; for the same
+  reason a draft's render stops at a depth.
 - **A preview sends only drafted files to a draft.** [preview.ts](src/layout/preview.ts) rewrites, in the finished
   HTML and in stylesheets and scripts, each address that resolves to a drafted file, and to a live stylesheet or
   script that leads to one. Everything else stays at `/assets`, and the preview's asset route redirects there for whatever the draft
