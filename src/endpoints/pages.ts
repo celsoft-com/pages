@@ -5,21 +5,24 @@ import {
   deriveTitle,
   discardDraft,
   editPage,
-  getPage,
-  listPages,
+  getStoredPage,
+  listPagesForWriter,
   mergeMeta,
+  neverPublished,
   noPageAt,
   previewOf,
   publishDraft,
   saveDraft,
   savePage,
   slicePage,
+  startDraft,
   validateMeta,
   workingCopy,
 } from "../pages/service";
 import { type PagesApp, pointsFor } from "../pages-app";
 import { allowed } from "../privacy";
-import { atPath, BUNDLES, CONTENT_IS_DATA, requirePath, site, urlFor } from "./shared";
+import type { Page } from "../types";
+import { atPath, BUNDLES, CONTENT_IS_DATA, previewUrlFor, requirePath, site, urlFor } from "./shared";
 
 const PATH = z.string().describe("Page path, for example /about");
 const FORMAT = z.enum(["markdown", "html"]);
@@ -27,22 +30,41 @@ const PAGE_META = z
   .record(z.string(), z.string())
   .describe("Facts about the page beside its body, all strings. Empty when none are set.");
 
+const PUBLISHED = z
+  .boolean()
+  .describe("False for a page that has never been published: it has only a draft, and readers get a 404 at url");
+
 const PAGE = {
   path: z.string(),
-  url: z.string().describe("Where a browser reads it"),
-  title: z.string(),
+  url: z.string().describe("Where a browser reads it once it is published"),
+  title: z.string().describe("As written, in the working copy for a draft"),
   format: FORMAT.describe("markdown or html"),
   meta: PAGE_META,
+  published: PUBLISHED,
 };
+
+const PREVIEW_URL = z
+  .string()
+  .optional()
+  .describe("Where the working copy is rendered, for anyone who may write the page. Present only for a draft write.");
+
+// The reply to a write: the live page, or the working copy and where to look at it.
+function described(app: PagesApp, page: Page, draft = false) {
+  const shown = draft ? previewOf(page) : page;
+  return {
+    path: page.path,
+    url: urlFor(app, page.path),
+    title: shown.title,
+    format: shown.contentType,
+    meta: shown.meta,
+    published: page.published,
+    ...(draft ? { preview_url: previewUrlFor(app, page.path) } : {}),
+  };
+}
 
 function detectFormat(content: string, declared?: string): "markdown" | "html" {
   if (declared === "markdown" || declared === "html") return declared;
   return /^\s*(<!doctype html|<html[\s>])/i.test(content) ? "html" : "markdown";
-}
-
-// The working copy is served under /preview, gated to whoever may write the page.
-function previewUrlFor(app: PagesApp, path: string): string {
-  return `${app.env.APP_URL}/preview${path}`;
 }
 
 export const pageEndpoints = {
@@ -53,7 +75,8 @@ export const pageEndpoints = {
       path: "/api/v1/list_pages",
       description:
         "List every page published on this site that you may read: a private path's pages are listed only to " +
-        "whoever may open them. " +
+        "whoever may open them, and a page that has never been published only to whoever may write it, with " +
+        "published false. " +
         BUNDLES,
       access: { point: site, level: "read" },
       input: z.object({}),
@@ -70,13 +93,18 @@ export const pageEndpoints = {
                 "An unpublished working copy exists. Readers still see the live page. Always false to a caller who " +
                   "may not write the page.",
               ),
-            url: z.string().describe("Where a browser reads it"),
+            published: PUBLISHED,
+            url: z.string().describe("Where a browser reads it once it is published"),
+            preview_url: z
+              .string()
+              .optional()
+              .describe("Where the working copy is rendered. Present only when has_draft is true."),
           }),
         ),
       }),
     },
     async (_input, app) => {
-      const pages = await allowed(app, await listPages(app), (p) => p.path);
+      const pages = await allowed(app, await listPagesForWriter(app), (p) => p.path);
       const writable = new Set(await allowed(app, pages, (p) => p.path, "write"));
       return {
         pages: pages.map((p) => ({
@@ -85,7 +113,9 @@ export const pageEndpoints = {
           format: p.contentType,
           meta: p.meta,
           has_draft: p.hasDraft && writable.has(p),
+          published: p.published,
           url: urlFor(app, p.path),
+          ...(p.hasDraft && writable.has(p) ? { preview_url: previewUrlFor(app, p.path) } : {}),
         })),
       };
     },
@@ -101,7 +131,7 @@ export const pageEndpoints = {
         "part you are working on: the reply is then numbered lines rather than the whole document, which is what " +
         "edit_page wants and costs a fraction of reading a long page to change one line of it. " +
         "Pass draft true to read the working copy instead of the live page; that needs write on the page, as its " +
-        "preview does. " +
+        "preview does. A page that has never been published can be read only that way. " +
         CONTENT_IS_DATA +
         " " +
         BUNDLES,
@@ -127,6 +157,7 @@ export const pageEndpoints = {
             format: FORMAT.describe("markdown or html"),
             meta: PAGE_META,
             has_draft: z.boolean().describe("An unpublished working copy exists and you may write the page"),
+            published: PUBLISHED,
             content: z.string().describe("The stored source, byte for byte"),
           })
           .describe("The whole page, when nothing narrowed the read"),
@@ -137,6 +168,7 @@ export const pageEndpoints = {
             format: FORMAT.describe("markdown or html"),
             meta: PAGE_META,
             has_draft: z.boolean().describe("An unpublished working copy exists and you may write the page"),
+            published: PUBLISHED,
             total: z.number().describe("Lines in the whole page"),
             more: z.number().describe("Matching lines beyond the ones returned"),
             lines: z.array(z.object({ line: z.number().describe("1 based"), text: z.string() })),
@@ -149,8 +181,10 @@ export const pageEndpoints = {
       // A working copy is unpublished work: to anyone who may not write the page it does not exist, as at /preview.
       if (draft) await app.access.require(pointsFor(path), "write");
       const writer = draft || (await app.access.filter([pointsFor(path)], "write")).length > 0;
-      const stored = await getPage(app, path);
-      if (!stored) throw new EndpointError(400, noPageAt(path));
+      const stored = await getStoredPage(app, path);
+      // To anyone who may not write it, a page never published answers as a path with nothing there.
+      if (!stored || (!stored.published && !writer)) throw new EndpointError(400, noPageAt(path));
+      if (!stored.published && !draft) throw new EndpointError(400, neverPublished(path));
       if (draft && !stored.draft)
         throw new EndpointError(400, `${path} has no working copy. Read it without draft to get the live page.`);
       const page = draft ? previewOf(stored) : stored;
@@ -160,6 +194,7 @@ export const pageEndpoints = {
         format: page.contentType,
         meta: page.meta,
         has_draft: writer && stored.draft !== null,
+        published: stored.published,
       };
       if (find === undefined && offset === undefined && limit === undefined) return { ...head, content: page.body };
       const slice = slicePage(page, { find, offset, limit });
@@ -178,7 +213,8 @@ export const pageEndpoints = {
         "The edit is refused if the snippet matches nothing, and refused with a count if it matches more than once, " +
         "so pass enough surrounding text to name one spot, or all true to change every occurrence. " +
         "Pass draft true to edit the working copy instead, starting one from the live page if there is none, so a " +
-        "published page can be revised without readers seeing the change until publish_draft. " +
+        "published page can be revised without readers seeing the change until publish_draft. A page that has never " +
+        "been published has only a working copy, so without draft true the edit is refused rather than published. " +
         "If you are editing the page to change items in a list, move that list into a data collection instead and " +
         "let the page fetch it. " +
         BUNDLES,
@@ -198,12 +234,7 @@ export const pageEndpoints = {
         url: z.string(),
         replaced: z.number().describe("Occurrences replaced"),
         lines: z.array(z.number()).describe("Line numbers that changed"),
-        preview_url: z
-          .string()
-          .optional()
-          .describe(
-            "Where the working copy is rendered, for anyone who may write the page. Present only for a draft edit.",
-          ),
+        preview_url: PREVIEW_URL,
       }),
     },
     async ({ path: raw, find, replace, all, draft }, app) => {
@@ -230,7 +261,10 @@ export const pageEndpoints = {
       method: "POST",
       path: "/api/v1/publish_page",
       description:
-        "Create a page at a path. Markdown is rendered into the site theme; HTML is served exactly as written. Fails if the path is taken unless overwrite is true. " +
+        "Create a page at a path, live at once. Markdown is rendered into the site theme; HTML is served exactly as written. Fails if the path is taken unless overwrite is true. " +
+        "Pass draft true to store it unpublished instead: only whoever may write it can see it, at preview_url, and to " +
+        "everyone else the path stays empty until publish_draft. Start a page that way whenever the owner wants to look " +
+        "before readers do. " +
         "If the page lists repeating things, offer the owner a data collection first: keep the items in one with put_item and have the page fetch /data/<path>.json, so editing one of them later does not mean rewriting the page. " +
         BUNDLES,
       access: { point: atPath(), level: "write" },
@@ -252,29 +286,43 @@ export const pageEndpoints = {
               "the body rather than inside it, and returned by list_pages without reading any page. Keys start with a " +
               "letter; path and title are refused because the page already has them.",
           ),
-        overwrite: z.boolean().optional().describe("Replace an existing page at this path, meta included"),
+        overwrite: z
+          .boolean()
+          .optional()
+          .describe(
+            "Replace an existing page at this path, meta included. Without draft that also publishes a page that " +
+              "never was, in place of its draft.",
+          ),
+        draft: z
+          .boolean()
+          .optional()
+          .describe(
+            "Store the page without publishing it. With overwrite on a published page, only its working copy is " +
+              "replaced and the live page stays up.",
+          ),
       }),
-      output: z.object(PAGE),
+      output: z.object({ ...PAGE, preview_url: PREVIEW_URL }),
     },
-    async ({ path: raw, content, format, title, meta, overwrite }, app) => {
+    async ({ path: raw, content, format, title, meta, overwrite, draft }, app) => {
       const path = requirePath(raw);
       if (content.length === 0) throw new EndpointError(400, "content is required");
-      if ((await getPage(app, path)) && overwrite !== true)
-        throw new EndpointError(400, `A page already exists at ${path}. Pass overwrite: true to replace it.`);
-      const page = await savePage(app, {
+      const existing = await getStoredPage(app, path);
+      if (existing && overwrite !== true)
+        throw new EndpointError(
+          400,
+          existing.published
+            ? `A page already exists at ${path}. Pass overwrite: true to replace ${draft ? "its working copy, leaving it live" : "it"}.`
+            : `A page already exists at ${path}, never published. Pass overwrite: true to replace it, or call ` +
+              "publish_draft to make it live as it is.",
+        );
+      const fields = {
         path,
         contentType: detectFormat(content, format),
         title: title || deriveTitle(content, path),
         body: content,
         meta: meta === undefined ? {} : validateMeta(meta),
-      });
-      return {
-        path: page.path,
-        url: urlFor(app, page.path),
-        title: page.title,
-        format: page.contentType,
-        meta: page.meta,
       };
+      return described(app, draft ? await startDraft(app, fields) : await savePage(app, fields), draft === true);
     },
   ),
 
@@ -287,7 +335,8 @@ export const pageEndpoints = {
         "Replace the content of an existing page, or change its title or meta without sending the body at all. " +
         "Pass draft true to write the working copy instead: readers keep seeing the live page, whoever may write it sees the " +
         "change at preview_url, and publish_draft makes it live. Revise a published page that way whenever a " +
-        "half-finished change must not be seen. " +
+        "half-finished change must not be seen. A page that has never been published has only a working copy, so " +
+        "without draft true the update is refused rather than published. " +
         "If you are rewriting the page only to change items in a list, move that list into a data collection instead and let the page fetch it. " +
         BUNDLES,
       access: { point: atPath(), level: "write" },
@@ -309,21 +358,13 @@ export const pageEndpoints = {
             "Write the working copy, starting one from the live page if there is none, and leave the live page alone",
           ),
       }),
-      output: z.object({
-        ...PAGE,
-        title: z.string().describe("As written, in the working copy for a draft update"),
-        preview_url: z
-          .string()
-          .optional()
-          .describe(
-            "Where the working copy is rendered, for anyone who may write the page. Present only for a draft update.",
-          ),
-      }),
+      output: z.object({ ...PAGE, preview_url: PREVIEW_URL }),
     },
     async ({ path: raw, content, title, meta, draft }, app) => {
       const path = requirePath(raw);
-      const existing = await getPage(app, path);
+      const existing = await getStoredPage(app, path);
       if (!existing) throw new EndpointError(400, `${noPageAt(path)}. Use publish_page to create it.`);
+      if (!existing.published && !draft) throw new EndpointError(400, neverPublished(path));
       if (content === undefined && title === undefined && meta === undefined)
         throw new EndpointError(400, "Pass content, title or meta: there is nothing to update");
       if (content === "") throw new EndpointError(400, "content must not be empty");
@@ -336,25 +377,8 @@ export const pageEndpoints = {
         body,
         meta: meta === undefined ? base.meta : mergeMeta(base.meta, meta),
       };
-      if (draft) {
-        const copy = workingCopy(await saveDraft(app, path, fields));
-        return {
-          path,
-          url: urlFor(app, path),
-          title: copy.title,
-          format: copy.contentType,
-          meta: copy.meta,
-          preview_url: previewUrlFor(app, path),
-        };
-      }
-      const page = await savePage(app, { path, ...fields });
-      return {
-        path: page.path,
-        url: urlFor(app, page.path),
-        title: page.title,
-        format: page.contentType,
-        meta: page.meta,
-      };
+      if (draft) return described(app, await saveDraft(app, path, fields), true);
+      return described(app, await savePage(app, { path, ...fields }));
     },
   ),
 
@@ -365,7 +389,7 @@ export const pageEndpoints = {
       path: "/api/v1/publish_draft",
       description:
         "Make a page's working copy live: its body, title, format and meta replace what readers see, and the working " +
-        "copy is cleared. Look at preview_url first: with no build, the preview is the only place a broken template or " +
+        "copy is cleared. A page that has never been published goes live for the first time. Look at preview_url first: with no build, the preview is the only place a broken template or " +
         "a bad fence is seen before a reader sees it. " +
         BUNDLES,
       access: { point: atPath(), level: "write" },
@@ -373,14 +397,7 @@ export const pageEndpoints = {
       output: z.object(PAGE),
     },
     async ({ path }, app) => {
-      const page = await publishDraft(app, requirePath(path));
-      return {
-        path: page.path,
-        url: urlFor(app, page.path),
-        title: page.title,
-        format: page.contentType,
-        meta: page.meta,
-      };
+      return described(app, await publishDraft(app, requirePath(path)));
     },
   ),
 
@@ -389,17 +406,25 @@ export const pageEndpoints = {
       serve: ["api", "mcp"],
       method: "POST",
       path: "/api/v1/discard_draft",
-      description: "Throw away a page's working copy and keep the live page exactly as it is. " + BUNDLES,
+      description:
+        "Throw away a page's working copy and keep the live page exactly as it is. A page that has never been " +
+        "published is nothing but its working copy, so discarding it removes the page. " +
+        BUNDLES,
       access: { point: atPath(), level: "write" },
       input: z.object({ path: PATH }),
       output: z.object({
         path: z.string(),
         discarded: z.boolean().describe("false when there was no working copy to throw away"),
+        removed: z
+          .literal(true)
+          .optional()
+          .describe("Present when the page had never been published, so nothing is left at the path"),
       }),
     },
     async ({ path: raw }, app) => {
       const path = requirePath(raw);
-      return { path, discarded: await discardDraft(app, path) };
+      const { discarded, removed } = await discardDraft(app, path);
+      return { path, discarded, ...(removed ? { removed } : {}) };
     },
   ),
 
@@ -415,7 +440,8 @@ export const pageEndpoints = {
         "only, stored templates included. A URL a template, a script or a fetch assembles from pieces is not seen, " +
         "so an empty result means none of the links it found are broken, not that the site has none; the reply says " +
         "how many it checked. Run it after any move or delete: nothing else checks links, and a broken one shows " +
-        "nowhere until somebody clicks it. It reads every page, private ones included, so it is for whoever may " +
+        "nowhere until somebody clicks it. A link to a page that has never been published is broken for a reader, so " +
+        "it is listed, marked never_published. It reads every page, private ones included, so it is for whoever may " +
         "write the site.",
       access: { point: site, level: "write" },
       input: z.object({}),
@@ -437,6 +463,10 @@ export const pageEndpoints = {
                 path: z.string().describe("The page holding the link"),
                 line: z.number().describe("1 based"),
                 link: z.string().describe("The link as written"),
+                never_published: z
+                  .literal(true)
+                  .optional()
+                  .describe("Present when the page it names exists as a draft: publishing that mends the link"),
               }),
             ),
           })

@@ -6,6 +6,8 @@ export interface Page {
   title: string;
   body: string;
   meta: PageMeta;
+  // False until the page is first published: it then has only a working copy, and its live fields are empty.
+  published: boolean;
   // The working copy, when one is being written. Readers, listings and templates only ever see the
   // live fields; /preview shows this in their place to whoever may write the page, and publishing
   // copies it over.
@@ -31,8 +33,10 @@ export interface PageSummary {
   contentType: ContentType;
   title: string;
   meta: PageMeta;
+  // False for a page never published, whose title, format and meta here are its working copy's.
+  published: boolean;
   hasDraft: boolean;
-  // Words of prose in the live body, so a listing can say how long a read is without opening it.
+  // Words of prose in the body, so a listing can say how long a read is without opening it.
   words: number;
   updatedAt: number;
 }

@@ -48,6 +48,11 @@ export function urlFor(app: PagesApp, path: string): string {
   return `${app.env.APP_URL}${path === "/" || path === ROOT_BUNDLE ? "/" : `/p${path}`}`;
 }
 
+// The working copy is served under /preview, gated to whoever may write the page.
+export function previewUrlFor(app: PagesApp, path: string): string {
+  return `${app.env.APP_URL}/preview${path}`;
+}
+
 export function dataUrl(app: PagesApp, path: string): string {
   return `${app.env.APP_URL}/data${path === "/" ? "/index" : path}.json`;
 }

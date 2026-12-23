@@ -6,7 +6,7 @@ import { favicon } from "./favicon";
 import { getCollection, manifest, MANIFEST_PATH, normalizeCollectionPath } from "./data/service";
 import { contentsHtml, topLevel } from "./pages/contents";
 import { normalizeAssetPath, normalizePath, ROOT_BUNDLE } from "./pages/path";
-import { getPage, listPages, previewOf } from "./pages/service";
+import { getPage, getStoredPage, listPages, previewOf } from "./pages/service";
 import { type PagesApp, pointsFor, SITE_POINT } from "./pages-app";
 import { publicOnly, scopeOfPoint } from "./privacy";
 import { addressOf, privateRedirect } from "./redirects";
@@ -113,7 +113,7 @@ const preview = page({
   path: "/preview",
   routes: {
     "/*path": route({ params: REST, access: at(normalizePath, "write") }, async ({ path: raw }, app, _request, gate) => {
-      const stored = await getPage(app, normalizePath(raw));
+      const stored = await getStoredPage(app, normalizePath(raw));
       if (!stored) throw notFound(`/preview/${raw}`);
       return rendered(app, previewOf(stored), gate);
     }),

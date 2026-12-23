@@ -1,6 +1,7 @@
 import { endpoint, EndpointError } from "@celsoft/platform";
 import { z } from "zod";
 import { bundleContents } from "../inventory";
+import { getStoredPage } from "../pages/service";
 import {
   closedBy,
   mintShare,
@@ -83,7 +84,8 @@ export const privacyEndpoints = {
           path,
           private: true,
           url,
-          closed: { pages: held.pages.length, collections: held.collections.length, assets: held.assets.length },
+          closed: {
+            pages: held.pages.filter((page) => page.published).length, collections: held.collections.length, assets: held.assets.length },
           note: "Nobody but the owner can reach any of it until you call share_path to mint a link.",
         };
       }
@@ -151,6 +153,7 @@ export const privacyEndpoints = {
       const lasts = days === undefined ? SHARE_DAYS : days;
       const expires = lasts === null ? null : new Date(Date.now() + lasts * 86_400_000);
       const { token, share, closed } = await mintShare(app, path, label, expires);
+      const unpublished = (await getStoredPage(app, path))?.published === false;
       return {
         path,
         label: share.label,
@@ -161,7 +164,10 @@ export const privacyEndpoints = {
         note:
           "The link is a secret: anyone holding it is in until it expires or is revoked. Give it to the owner for " +
           `${share.label} alone, and never write it into a page, a file or a log. Shown once: only a hash is stored, ` +
-          "so it cannot be printed again.",
+          "so it cannot be printed again." +
+          (unpublished
+            ? ` The page at ${path} has never been published, so the link finds nothing there until publish_draft.`
+            : ""),
       };
     },
   ),

@@ -32,7 +32,8 @@ export async function leaveRedirects(
   if (!transfer.applied || transfer.verb !== "move") return { left, withheld };
   const privates = await privatePaths(app);
   for (const resource of transfer.resources) {
-    if (resource.to === null) continue;
+    // A never-published page had no address to take away, and a redirect would name it to everyone.
+    if (resource.to === null || resource.published === false) continue;
     const from = addressOf(resource.kind, resource.from);
     const to = addressOf(resource.kind, resource.to);
     if (from === "/" || from === to) continue;

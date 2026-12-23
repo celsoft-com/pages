@@ -3,7 +3,7 @@ import { contains } from "./bundle";
 import { getCollection, listCollections, MANIFEST_PATH } from "./data/service";
 import { ROOT_BUNDLE } from "./pages/path";
 import type { PagesApp } from "./pages-app";
-import { listPages } from "./pages/service";
+import { listPagesForWriter } from "./pages/service";
 
 export const ROOT_IS_NOT_A_BUNDLE =
   "/ is not a bundle: it would hold every page, collection and asset on the site. Every other path is. " +
@@ -14,6 +14,7 @@ export const ROOT_IS_NOT_A_BUNDLE =
 export interface PageEntry {
   path: string;
   title: string;
+  published: boolean;
 }
 
 export interface CollectionEntry {
@@ -59,12 +60,17 @@ export async function assetEntries(app: PagesApp): Promise<AssetEntry[]> {
   }));
 }
 
+// Its never-published pages are only those the caller may write.
 export async function bundleContents(app: PagesApp, path: string): Promise<BundleContents> {
-  const [pages, collections, assets] = await Promise.all([listPages(app), collectionEntries(app), assetEntries(app)]);
+  const [pages, collections, assets] = await Promise.all([
+    listPagesForWriter(app),
+    collectionEntries(app),
+    assetEntries(app),
+  ]);
 
   return {
     path,
-    pages: pages.filter((p) => contains(path, p.path)).map((p) => ({ path: p.path, title: p.title })),
+    pages: pages.filter((p) => contains(path, p.path)).map((p) => ({ path: p.path, title: p.title, published: p.published })),
     collections: collections.filter((c) => contains(path, c.path)),
     assets: assets.filter((a) => a.path !== null && contains(path, a.path)),
   };

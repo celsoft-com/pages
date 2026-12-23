@@ -1,6 +1,7 @@
 import { EndpointError } from "@celsoft/platform";
 import { asc, eq } from "drizzle-orm";
 import type { PagesApp } from "../pages-app";
+import { allowed } from "../privacy";
 import { pageSummaries } from "../schema";
 import { pageFile } from "../store";
 import type { ContentType, Page, PageDraft, PageMeta, PageSummary } from "../types";
@@ -11,13 +12,31 @@ export function noPageAt(path: string): string {
   return path === ROOT_BUNDLE ? HOME_IS_GENERATED : `No page exists at ${path}`;
 }
 
+// Only ever said to a caller who may write the page: to anyone else it does not exist.
+export function neverPublished(path: string): string {
+  return (
+    `${path} has never been published, so it has no live page. Pass draft true to work on its draft, or call ` +
+    "publish_draft to make it live."
+  );
+}
+
 // A file written before a field existed still comes back carrying it. Every page read goes
 // through here, so a new field is defaulted once.
 function hydratePage(stored: Page | null): Page | null {
-  return stored ? { ...stored, meta: stored.meta ?? {}, draft: stored.draft ?? null } : null;
+  return stored
+    ? { ...stored, meta: stored.meta ?? {}, draft: stored.draft ?? null, published: stored.published ?? true }
+    : null;
 }
 
+// The page readers see. One never published answers as no page, so a reader surface built on this and
+// listPages cannot show that it exists.
 export async function getPage(app: PagesApp, path: string): Promise<Page | null> {
+  const stored = await getStoredPage(app, path);
+  return stored?.published ? stored : null;
+}
+
+// The page as stored, never published included. Only for a caller already known to be allowed to write it.
+export async function getStoredPage(app: PagesApp, path: string): Promise<Page | null> {
   return hydratePage(await app.files.getJson<Page>(pageFile(normalizePath(path))));
 }
 
@@ -62,12 +81,14 @@ export function countWords(body: string): number {
   return prose.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu)?.length ?? 0;
 }
 
-function summarize(page: Page): PageSummary {
+function summarize(stored: Page): PageSummary {
+  const page = stored.published ? stored : previewOf(stored);
   return {
     path: page.path,
     contentType: page.contentType,
     title: page.title,
     meta: page.meta,
+    published: page.published,
     hasDraft: page.draft !== null,
     words: countWords(page.body),
     updatedAt: page.updatedAt,
@@ -91,12 +112,25 @@ export async function removePageFile(app: PagesApp, path: string): Promise<void>
   await app.db.delete(pageSummaries).where(eq(pageSummaries.path, path));
 }
 
+// Every page readers can be shown, before any check of who may read it.
 export async function listPages(app: PagesApp): Promise<PageSummary[]> {
+  return (await listStoredPages(app)).filter((page) => page.published);
+}
+
+// The published pages, and the never-published ones this caller may write.
+export async function listPagesForWriter(app: PagesApp): Promise<PageSummary[]> {
+  const stored = await listStoredPages(app);
+  const hidden = stored.filter((page) => !page.published);
+  const writable = new Set(await allowed(app, hidden, (page) => page.path, "write"));
+  return stored.filter((page) => page.published || writable.has(page));
+}
+
+async function listStoredPages(app: PagesApp): Promise<PageSummary[]> {
   const rows = await app.db
     .select({ summary: pageSummaries.summary })
     .from(pageSummaries)
     .orderBy(asc(pageSummaries.path));
-  return rows.map((row) => row.summary);
+  return rows.map(({ summary }) => ({ ...summary, published: summary.published ?? true }));
 }
 
 export async function savePage(
@@ -112,7 +146,7 @@ export async function savePage(
 ): Promise<Page> {
   const path = normalizePath(input.path);
   if (path === "/") throw new EndpointError(400, HOME_IS_AT_ROOT);
-  const existing = await getPage(app, path);
+  const existing = await getStoredPage(app, path);
   const now = Date.now();
   const page: Page = {
     path,
@@ -120,8 +154,10 @@ export async function savePage(
     title: input.title,
     body: input.body,
     meta: input.meta ?? existing?.meta ?? {},
+    published: true,
     // A direct write to the live page leaves a working copy alone: it is somebody's unpublished work.
-    draft: existing?.draft ?? null,
+    // A page never published is its working copy, so publishing over it replaces that.
+    draft: existing?.published ? existing.draft : null,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
@@ -131,7 +167,7 @@ export async function savePage(
 
 export async function deletePage(app: PagesApp, path: string): Promise<boolean> {
   const normalized = normalizePath(path);
-  if (!(await getPage(app, normalized))) return false;
+  if (!(await getStoredPage(app, normalized))) return false;
   await removePageFile(app, normalized);
   return true;
 }
@@ -202,8 +238,9 @@ export async function editPage(
   },
 ): Promise<{ page: Page; replaced: number; lines: number[] }> {
   const path = normalizePath(input.path);
-  const page = await getPage(app, path);
+  const page = await getStoredPage(app, path);
   if (!page) throw new EndpointError(400, noPageAt(path));
+  if (!page.published && !input.draft) throw new EndpointError(400, neverPublished(path));
   if (input.find === "") throw new EndpointError(400, "find must not be empty");
   const source = input.draft ? workingCopy(page).body : page.body;
 
@@ -256,18 +293,40 @@ export function previewOf(page: Page): Page {
   return { ...page, contentType, title, body, meta, updatedAt };
 }
 
+// Writes a whole working copy, on a new page when the path is empty. It never touches a live page.
+export async function startDraft(
+  app: PagesApp,
+  input: { path: string; contentType: ContentType; title: string; body: string; meta: PageMeta },
+): Promise<Page> {
+  const path = normalizePath(input.path);
+  if (path === "/") throw new EndpointError(400, HOME_IS_AT_ROOT);
+  const { contentType, title, body, meta } = input;
+  const now = Date.now();
+  const page: Page = {
+    ...((await getStoredPage(app, path)) ?? {
+      path,
+      contentType,
+      title: "",
+      body: "",
+      meta: {},
+      published: false,
+      createdAt: now,
+      updatedAt: now,
+    }),
+    draft: { contentType, title, body, meta, updatedAt: now },
+  };
+  await writePageFile(app, page);
+  return page;
+}
+
 export async function saveDraft(
   app: PagesApp,
   path: string,
   fields: Partial<Omit<PageDraft, "updatedAt">>,
 ): Promise<Page> {
   const normalized = normalizePath(path);
-  const page = await getPage(app, normalized);
-  if (!page)
-    throw new EndpointError(
-      400,
-      `${noPageAt(normalized)}. A working copy is kept for a published page; publish_page it first.`,
-    );
+  const page = await getStoredPage(app, normalized);
+  if (!page) throw new EndpointError(400, `${noPageAt(normalized)}. Use publish_page with draft true to start one.`);
   const next: Page = { ...page, draft: { ...workingCopy(page), ...fields, updatedAt: Date.now() } };
   await writePageFile(app, next);
   return next;
@@ -275,7 +334,7 @@ export async function saveDraft(
 
 export async function publishDraft(app: PagesApp, path: string): Promise<Page> {
   const normalized = normalizePath(path);
-  const page = await getPage(app, normalized);
+  const page = await getStoredPage(app, normalized);
   if (!page) throw new EndpointError(400, noPageAt(normalized));
   if (!page.draft)
     throw new EndpointError(
@@ -283,16 +342,18 @@ export async function publishDraft(app: PagesApp, path: string): Promise<Page> {
       `${normalized} has no working copy to publish. Its live page is already what readers see.`,
     );
   const { contentType, title, body, meta } = page.draft;
-  const next: Page = { ...page, contentType, title, body, meta, draft: null, updatedAt: Date.now() };
+  const next: Page = { ...page, contentType, title, body, meta, published: true, draft: null, updatedAt: Date.now() };
   await writePageFile(app, next);
   return next;
 }
 
-export async function discardDraft(app: PagesApp, path: string): Promise<boolean> {
+// A page never published is nothing but its working copy, so discarding that removes the page.
+export async function discardDraft(app: PagesApp, path: string): Promise<{ discarded: boolean; removed: boolean }> {
   const normalized = normalizePath(path);
-  const page = await getPage(app, normalized);
+  const page = await getStoredPage(app, normalized);
   if (!page) throw new EndpointError(400, noPageAt(normalized));
-  if (!page.draft) return false;
-  await writePageFile(app, { ...page, draft: null });
-  return true;
+  if (!page.draft) return { discarded: false, removed: false };
+  if (page.published) await writePageFile(app, { ...page, draft: null });
+  else await removePageFile(app, normalized);
+  return { discarded: true, removed: !page.published };
 }

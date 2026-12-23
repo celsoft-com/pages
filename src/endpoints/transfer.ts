@@ -1,7 +1,6 @@
 import { EndpointError, endpoint } from "@celsoft/platform";
 import { z } from "zod";
 import { bundleContents, ROOT_IS_NOT_A_BUNDLE } from "../inventory";
-import { getPage } from "../pages/service";
 import { type PagesApp, pointsFor } from "../pages-app";
 import { allowed } from "../privacy";
 import { leaveRedirects } from "../redirects";
@@ -16,14 +15,15 @@ import {
   type Transfer,
   type Verb,
 } from "../transfer";
-import { atPath, BUNDLES, dataUrl, requirePath, urlFor } from "./shared";
+import { atPath, BUNDLES, dataUrl, previewUrlFor, requirePath, urlFor } from "./shared";
 
 const TRANSFER =
   "One shape at every level: page, collection, asset and bundle take the same arguments and return the same reply. " +
   "It runs on the server, so ids, array order, nested values, revs and reference declarations survive exactly and no " +
   "record passes through this conversation. Page content is never rewritten: the reply lists any page line still " +
   "naming a path that has gone, and any record left pointing at nothing. A copy or move refuses an occupied target " +
-  "unless you pass overwrite, and changes nothing when it refuses.";
+  "unless you pass overwrite, and changes nothing when it refuses. A page never published stays unpublished " +
+  "wherever it goes, and over a live page it becomes that page's working copy.";
 
 const BROKEN_REFERENCE = z.object({
   path: z.string().describe("The collection holding the records"),
@@ -54,9 +54,16 @@ const TRANSFER_OUTPUT = z.object({
         kind: z.enum(["page", "collection", "asset"]),
         from: z.string().describe("Where it was"),
         to: z.string().nullable().describe("Where it is now, null on a delete"),
-        url: z.string().optional().describe("Where it is served now. Absent on a delete."),
+        url: z
+          .string()
+          .optional()
+          .describe("Where it is served now, its preview for a page never published. Absent on a delete."),
         replaced: z.boolean().optional().describe("It overwrote something already there. Absent on a delete."),
         title: z.string().optional().describe("Pages only"),
+        published: z
+          .literal(false)
+          .optional()
+          .describe("Present on a page that has never been published: it arrives as a draft, not a live page"),
         items: z.number().optional().describe("Collections only: how many items travelled"),
         rev: z.number().optional().describe("Collections only: the rev it now holds"),
         refs: z
@@ -89,7 +96,9 @@ const TRANSFER_OUTPUT = z.object({
       }),
     )
     .optional()
-    .describe("Addresses a move left redirecting to where things went, so links into them keep working. Moves only."),
+    .describe("Addresses a move left redirecting to where things went, so links into them keep working. Moves only, and " +
+        "none for a page never published, since a redirect would name it to everyone.",
+    ),
   rest_of_bundle: z
     .array(z.object({ kind: z.string(), path: z.string() }))
     .optional()
@@ -125,13 +134,19 @@ async function transferResult(app: PagesApp, transfer: Transfer): Promise<z.infe
         ? "No page names a path this removed. No page content was changed either way."
         : "No page content was changed. Every line listed in pages_to_update still names a path that has gone.",
     );
+  const ontoLive = transfer.resources.filter((r) => r.ontoLive).map((r) => r.to);
+  if (ontoLive.length > 0)
+    notes.push(
+      `What was already published at ${ontoLive.join(", ")} stays live. The never-published page that arrived is ` +
+        "its working copy now, replacing any draft it had; publish_draft makes it live.",
+    );
   if (rest.length > 0) notes.push("Everything in rest_of_bundle stayed exactly where it was.");
   if (privacy.some((change) => change.now === "public"))
     notes.push(
       "Something in privacy_changes left a private path and is now public to anyone who has the URL. Tell the " +
         "owner before they find out another way, and use set_privacy on the new path if it should stay closed.",
     );
-  else if (privacy.length > 0)
+  else if (privacy.some((change) => change.now.startsWith("private")))
     notes.push("Something in privacy_changes moved into a private path and is now closed to the public.");
   if (withheld.length > 0)
     notes.push(
@@ -149,8 +164,14 @@ async function transferResult(app: PagesApp, transfer: Transfer): Promise<z.infe
       kind: r.kind,
       from: r.from,
       to: r.to,
-      ...(r.to === null ? {} : { url: resourceUrl(app, r.kind, r.to), replaced: r.replaced }),
+      ...(r.to === null
+        ? {}
+        : {
+            url: r.published === false ? previewUrlFor(app, r.to) : resourceUrl(app, r.kind, r.to),
+            replaced: r.replaced,
+          }),
       ...(r.title === undefined ? {} : { title: r.title }),
+      ...(r.published === false ? { published: false as const } : {}),
       ...(r.items === undefined ? {} : { items: r.items, rev: r.rev, refs: r.refs }),
       ...(r.bytes === undefined ? {} : { bytes: r.bytes }),
     })),
@@ -227,7 +248,8 @@ export const transferEndpoints = {
       path: "/api/v1/list_bundle",
       description:
         "List every page, collection and asset at or under one path that you may read, including deeper pages and " +
-        "everything under them. Use it to see everything one page's content is made of. " +
+        "everything under them. A page never published is listed only to whoever may write it. " +
+        "Use it to see everything one page's content is made of. " +
         BUNDLES,
       access: { point: atPath(), level: "read" },
       input: z.object({
@@ -236,7 +258,17 @@ export const transferEndpoints = {
       output: z.object({
         path: z.string(),
         has_page: z.boolean().describe("False when things are filed under a path that has no page at it"),
-        pages: z.array(z.object({ path: z.string(), title: z.string(), url: z.string() })),
+        pages: z.array(
+          z.object({
+            path: z.string(),
+            title: z.string(),
+            url: z.string().describe("Where a browser reads it, its preview for a page never published"),
+            published: z
+              .literal(false)
+              .optional()
+              .describe("Present on a page that has never been published, which readers get a 404 for"),
+          }),
+        ),
         collections: z.array(
           z.object({
             path: z.string(),
@@ -252,7 +284,7 @@ export const transferEndpoints = {
     async ({ path: raw }, app) => {
       const path = requirePath(raw);
       if (path === "/") throw new EndpointError(400, ROOT_IS_NOT_A_BUNDLE);
-      const [all, page] = await Promise.all([bundleContents(app, path), getPage(app, path)]);
+      const all = await bundleContents(app, path);
       // The gate admitted the bundle's own path; a private path below it is checked on its own.
       const contents = {
         pages: await allowed(app, all.pages, (p) => p.path),
@@ -263,7 +295,9 @@ export const transferEndpoints = {
       const pages = contents.pages.map((entry) => ({
         path: entry.path,
         title: entry.title,
-        url: urlFor(app, entry.path),
+        ...(entry.published
+          ? { url: urlFor(app, entry.path) }
+          : { url: previewUrlFor(app, entry.path), published: false as const }),
       }));
       const collections = contents.collections.map((c) => ({
         path: c.path,
@@ -279,14 +313,14 @@ export const transferEndpoints = {
       }));
 
       // A bundle holding a page and nothing else, and a path where nothing exists, are different situations.
-      if (!page && pages.length === 0 && collections.length === 0 && assets.length === 0)
+      if (pages.length === 0 && collections.length === 0 && assets.length === 0)
         throw new EndpointError(
           400,
           `Nothing is published at ${path}: no page there, and no collection or asset under it. ` +
             `Call list_pages or list_collections to see what does exist.`,
         );
 
-      return { path, has_page: Boolean(page), pages, collections, assets };
+      return { path, has_page: pages.some((page) => page.path === path), pages, collections, assets };
     },
   ),
 

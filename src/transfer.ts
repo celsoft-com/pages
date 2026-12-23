@@ -23,14 +23,15 @@ import { normalizeAssetPath, normalizePath } from "./pages/path";
 import { privatePaths, scopeOf } from "./privacy";
 import {
   findInPages,
-  getPage,
-  listPages,
+  getStoredPage,
+  listPagesForWriter,
   noPageAt,
+  previewOf,
   removePageFile,
   writePageFile,
   type PageMatch,
 } from "./pages/service";
-import type { PagesApp } from "./pages-app";
+import { type PagesApp, pointsFor } from "./pages-app";
 import type { Asset, Collection, Page } from "./types";
 
 export type Verb = "copy" | "move" | "delete";
@@ -43,6 +44,10 @@ export interface Resource {
   to: string | null;
   replaced: boolean;
   title?: string;
+  // Pages only: false for one never published, which arrives as a working copy.
+  published?: boolean;
+  // A never-published page landed on a live one, which stayed up and took it as its working copy.
+  ontoLive?: true;
   items?: number;
   rev?: number;
   refs?: Record<string, string>;
@@ -75,7 +80,7 @@ interface Sources {
 
 async function gather(app: PagesApp, scope: Scope, verb: Verb, from: string): Promise<Sources> {
   if (scope === "page") {
-    const page = await getPage(app, from);
+    const page = await getStoredPage(app, from);
     if (!page) throw new EndpointError(400, noPageAt(from));
     return { pages: [page], collections: [], assets: [] };
   }
@@ -111,12 +116,16 @@ async function gather(app: PagesApp, scope: Scope, verb: Verb, from: string): Pr
   if (from === MANIFEST_PATH)
     throw new EndpointError(400, `${MANIFEST_PATH} is the reserved collection index and is in no bundle.`);
 
-  const [pages, collections, assets] = await Promise.all([listPages(app), listCollections(app), listAssets(app)]);
+  const [pages, collections, assets] = await Promise.all([
+    listPagesForWriter(app),
+    listCollections(app),
+    listAssets(app),
+  ]);
   const inScope: Sources = { pages: [], collections: [], assets: [] };
 
   for (const summary of pages)
     if (contains(from, summary.path)) {
-      const page = await getPage(app, summary.path);
+      const page = await getStoredPage(app, summary.path);
       if (page) inScope.pages.push(page);
     }
   for (const summary of collections)
@@ -196,6 +205,10 @@ export async function planTransfer(
       );
   }
 
+  // A target can sit inside a private path below the one the caller named, so each is checked on its own
+  // before anything there is described.
+  for (const target of targets.values()) await app.access.require(pointsFor(target), "write");
+
   const occupied = await collisions(app, targets);
   if (occupied.length > 0 && input.overwrite !== true)
     throw new EndpointError(
@@ -210,7 +223,8 @@ export async function planTransfer(
   const breaks = doomed.size === 0 ? [] : await referencesInto(app, doomed);
 
   const resources: Resource[] = [
-    ...sources.pages.map((page) => resourceFor("page", page.path, targets, { title: page.title })),
+    ...sources.pages.map((page) => resourceFor("page", page.path, targets, { title: previewOrLive(page).title, published: page.published }),
+    ),
     ...sources.collections.map((c) =>
       resourceFor("collection", c.path, targets, {
         items: c.items.length,
@@ -227,6 +241,8 @@ export async function planTransfer(
     targets,
   };
 }
+
+const previewOrLive = (page: Page): Page => (page.published ? page : previewOf(page));
 
 function resourceFor(kind: Kind, path: string, targets: Map<string, string>, extra: Partial<Resource>): Resource {
   return {
@@ -255,7 +271,7 @@ async function collisions(app: PagesApp, targets: Map<string, string>): Promise<
   const found: string[] = [];
   for (const [source, target] of targets) {
     const kind = source.slice(0, source.indexOf("/")) as Kind;
-    if (kind === "page" && (await getPage(app, target))) found.push(`a page already exists at ${target}`);
+    if (kind === "page" && (await getStoredPage(app, target))) found.push(`a page already exists at ${target}`);
     if (kind === "collection") {
       const held = await getCollection(app, target);
       if (held) found.push(`${target} already holds ${held.items.length} item${held.items.length === 1 ? "" : "s"}`);
@@ -289,14 +305,19 @@ export async function applyTransfer(
   for (const page of sources.pages) {
     const target = targets.get(`page${page.path}`);
     if (target === undefined) continue;
-    const prior = await getPage(app, target);
-    const next: Page = {
-      ...page,
-      path: target,
-      createdAt: move ? page.createdAt : (prior?.createdAt ?? now),
-      updatedAt: now,
-    };
-    mark(transfer, "page", page.path, prior !== null);
+    const prior = await getStoredPage(app, target);
+    // A never-published page never takes a live one off the site: it becomes its working copy.
+    const ontoLive = !page.published && prior?.published === true;
+    const next: Page = ontoLive
+      ? { ...prior, draft: page.draft }
+      : {
+          ...page,
+          path: target,
+          createdAt: move ? page.createdAt : (prior?.createdAt ?? now),
+          updatedAt: now,
+        };
+    const resource = mark(transfer, "page", page.path, prior !== null);
+    if (resource && ontoLive) resource.ontoLive = true;
     writes.push({
       run: () => writePageFile(app, next),
       undo: () => (prior ? writePageFile(app, prior) : removePageFile(app, target)),
@@ -396,11 +417,18 @@ export async function applyTransfer(
   return { ...transfer, applied: true };
 }
 
-function mark(transfer: Transfer, kind: Kind, from: string, replaced: boolean, rev?: number): void {
+function mark(
+  transfer: Transfer,
+  kind: Kind,
+  from: string,
+  replaced: boolean,
+  rev?: number,
+): Resource | undefined {
   const resource = transfer.resources.find((r) => r.kind === kind && r.from === from);
-  if (!resource) return;
+  if (!resource) return undefined;
   resource.replaced = replaced;
   if (rev !== undefined) resource.rev = rev;
+  return resource;
 }
 
 // A bundle touches more than one thing at a time, so it never applies without being asked twice.
@@ -483,12 +511,13 @@ export async function privacyChanges(
 ): Promise<{ kind: string; path: string; was: string; now: string }[]> {
   if (!transfer.applied) return [];
   const privates = await privatePaths(app);
-  const state = (scope: string | null) => (scope ? `private, under ${scope}` : "public");
+  const state = (scope: string | null, open: string) => (scope ? `private, under ${scope}` : open);
   return transfer.resources.flatMap((resource) => {
     if (resource.to === null) return [];
     const before = scopeOf(privates, resource.from);
     const after = scopeOf(privates, resource.to);
     if (before === after) return [];
-    return [{ kind: resource.kind, path: resource.to, was: state(before), now: state(after) }];
+    const open = resource.published === false ? "public once published" : "public";
+    return [{ kind: resource.kind, path: resource.to, was: state(before, open), now: state(after, open) }];
   });
 }

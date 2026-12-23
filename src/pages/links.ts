@@ -2,12 +2,14 @@ import { listAssets } from "../assets/service";
 import { listCollections, MANIFEST_PATH, normalizeCollectionPath } from "../data/service";
 import type { PagesApp } from "../pages-app";
 import { normalizeAssetPath, normalizePath, ROOT_BUNDLE } from "./path";
-import { getPage, listPages } from "./service";
+import { getPage, listPagesForWriter } from "./service";
 
 export interface BrokenLink {
   path: string;
   line: number;
   link: string;
+  // The link names a page the caller may write that was never published, so it breaks for readers only until then.
+  never_published?: true;
 }
 
 export interface LinkReport {
@@ -53,8 +55,14 @@ function* linesToRead(body: string, format: string): Generator<[number, string]>
 const under = (prefix: string, path: string) => (path.startsWith(`${prefix}/`) ? path.slice(prefix.length) : null);
 
 export async function checkLinks(app: PagesApp): Promise<LinkReport> {
-  const [summaries, assets, collections] = await Promise.all([listPages(app), listAssets(app), listCollections(app)]);
+  const [stored, assets, collections] = await Promise.all([
+    listPagesForWriter(app),
+    listAssets(app),
+    listCollections(app),
+  ]);
+  const summaries = stored.filter((page) => page.published);
   const pages = new Set(summaries.map((page) => page.path));
+  const unpublished = new Set(stored.filter((page) => !page.published).map((page) => page.path));
   const assetKeys = new Set(assets.flatMap((asset) => [asset.key, ...(asset.path ? [asset.path] : [])]));
   const collectionPaths = new Set(collections.map((collection) => collection.path));
 
@@ -84,6 +92,11 @@ export async function checkLinks(app: PagesApp): Promise<LinkReport> {
     return true;
   };
 
+  const namesUnpublished = (path: string): boolean => {
+    const page = under("/p", path) ?? under("/preview", path);
+    return page !== null && unpublished.has(normalizePath(page));
+  };
+
   const broken: BrokenLink[] = [];
   let links = 0;
   for (const summary of summaries) {
@@ -97,7 +110,13 @@ export async function checkLinks(app: PagesApp): Promise<LinkReport> {
         const path = pathOf(link);
         if (path === null) continue;
         links += 1;
-        if (!resolves(path)) broken.push({ path: page.path, line: index + 1, link });
+        if (!resolves(path))
+          broken.push({
+            path: page.path,
+            line: index + 1,
+            link,
+            ...(namesUnpublished(path) ? { never_published: true } : {}),
+          });
       }
   }
   return { pages: summaries.length, links, broken };
