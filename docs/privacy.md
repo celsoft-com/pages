@@ -23,6 +23,10 @@ Privacy does not nest: a path inside a private path cannot be a second private p
 above one cannot be closed over it. `/` cannot be private, because that is the entire site rather
 than a path within it. To close the home page, make `/root` private.
 
+A page that was [never published](pages.md) needs no private path: nobody but its writers can see it
+or tell that it exists, and a share link does not open it until it is published. Close a path when
+someone else should see a page that is not for everyone.
+
 Private pages drop out of the site's contents at `/`, collections drop out of the index of
 collections, and a public page's templates list neither, for everybody, link holders included: those
 lists are one copy for every visitor, so they can only show what a stranger may see. A page inside a

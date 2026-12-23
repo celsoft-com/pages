@@ -102,6 +102,17 @@ schema, `invalidates: "all"` and the `site` access point.
   existence never shows. With no build, the preview is the only gate a template meets before a reader, which is
   why `publish_draft` says to look at it first. A direct write to the live page leaves a working copy alone,
   since it is somebody's unpublished work.
+- **A page never published is no page, by default.** `published` on `Page` is false until the first publish;
+  such a page holds only `draft`, its live fields empty. `getPage` and `listPages` answer published pages only,
+  so anything built on them treats it as an unknown path, with the same words and the same 404. Reading one
+  takes `getStoredPage`, for a caller already known to have write on its path, or `listPagesForWriter`, which
+  checks each one: never use either in a page handler (the preview route, gated at write, is the one
+  exception), and never say `neverPublished` to a caller who has not passed that check. A new surface that
+  reads pages adds its question to the before-and-after comparison in
+  [unpublished.test.ts](src/endpoints/unpublished.test.ts). Without `draft: true`, `get_page`, `edit_page` and
+  `update_page` refuse one rather than fall back to its draft, so an older client can neither publish it nor
+  copy it out as live. A transfer keeps it unpublished, leaves no redirect, since that would name it to
+  everyone, and over a live page makes it that page's working copy, never taking the live one down.
 - **Page meta is strings, beside the body.** `meta` is facts about a page that are not its content, returned in
   the summary so a listing reads no bodies. Values are strings only; `path` and `title` are refused as keys
   because the page already has them, and a key is an identifier because it is also a CSS class and a template
@@ -362,7 +373,9 @@ schema, `invalidates: "all"` and the `site` access point.
   token goes only to its own site's origin: an asset URL elsewhere is fetched without it. An export
   keeps every file inside its `assets/` folder and refuses one that would land outside, whether a site's
   listing or a `content.json` names it, and `upload_asset` refuses a filename with a slash or control
-  character. One source goes to one target, never merged. `--own-origin <url>` points a `<meta>` or `<link>` naming
+  character. One source goes to one target, never merged. A page never published stays so: it is exported with
+  `published: false`, and a target whose `publish_page` takes no `draft` is refused before anything is written,
+  since it would put the page live. `--own-origin <url>` points a `<meta>` or `<link>` naming
   the site at its lasting address when the target is a temporary one, and items are written with `overwrite`,
   since the source is authoritative and a cut-off run may have left them. It compares everything with what
   the target holds and writes only a difference, so it is fixed and run again rather than reset, and it deletes

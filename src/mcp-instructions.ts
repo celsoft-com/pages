@@ -12,7 +12,7 @@ export const MCP_INSTRUCTIONS = [
   "",
   "Repeating content belongs in a data collection, not hard-coded into a page: products, posts, events, team members, menu items, anything the owner will add to later. Before publishing a page whose content repeats, offer the owner that choice and say which you recommend. A page fetches a collection at /data/<path>.json, a bare array of its items in order.",
   "",
-  "Everything is organized by path, like folders: a path holds everything at or under it. Pages are served at /p/<path>, and the home page is the page at /root. To change part of a page, read that part with get_page and change it with edit_page rather than rewriting the page. To revise a live page out of sight, pass draft true and have the owner look at the preview before publish_draft.",
+  "Everything is organized by path, like folders: a path holds everything at or under it. Pages are served at /p/<path>, and the home page is the page at /root. To change part of a page, read that part with get_page and change it with edit_page rather than rewriting the page. To write out of sight, pass draft true: to publish_page for a new page, which then exists only for its writers, or to edit_page or update_page to revise a live one. Have the owner look at the preview before publish_draft.",
   "",
   "A path can be made private with set_privacy and opened with a link from share_path, one per recipient. Anyone holding a link is in, so it suits a draft or a family album, not anything whose exposure would actually hurt.",
 ].join("\n");

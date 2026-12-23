@@ -72,6 +72,13 @@ That moves the page, the photos and the data in one go, on the server, with noth
 the conversation. Claude will tell you what it could not fix: any page that still links to the old
 address. See [copy, move and delete](transfer.md).
 
+## Starting out of sight
+
+> Write a page at /spring about the new workshop, as a draft, and show me first.
+
+Nobody else can see the page or tell that it is there. Look at it at `/preview/spring`, ask for
+changes, and it goes live when you say publish.
+
 ## Revising a live page
 
 > Rework the /work page as a draft, and show me before it goes live.

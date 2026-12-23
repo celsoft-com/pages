@@ -73,6 +73,14 @@ is ever reused for different content.
 - **A bundle verb always asks twice.** Without `confirm: true` it changes nothing and returns the inventory
   it would write or remove.
 
+## A page that was never published
+
+A [draft that was never published](pages.md) stays one wherever it is copied or moved, on its own or
+with its bundle, and its entry in the reply carries `published: false` and the address of its
+preview. Landing on a live page with `overwrite: true`, it never takes that page off the site: it
+becomes that page's working copy, in place of any draft there, and the live page stays up until the
+draft is published. Deleting one removes it.
+
 ## Page content is never rewritten
 
 Pages hardcode the URLs they fetch. There is no reliable way to tell which strings in arbitrary HTML are a
@@ -98,6 +106,9 @@ A redirect from inside a [private path](privacy.md) is private too: it sends on 
 path lets in, and anyone else gets the same 404 as for a missing address, so it never shows where
 private content went. Moving something from a public address into a private path leaves no redirect
 at all, since anyone following it would learn the new name; the reply says so.
+
+A page that was never published leaves no redirect either, for the same reason: it had no address
+anyone could follow, and a redirect would show that it is there.
 
 Links on the site's own pages are not redirected around: they are listed in `pages_to_update`, as
 below, because a page should link to where things are.

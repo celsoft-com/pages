@@ -67,6 +67,11 @@ def call(tool, **args):
 call("publish_page", path="/notes", content="# Notes")
 ```
 
+**That is live at once.** When the owner should look first, send `draft` as true with it: the page
+exists only for whoever may write it, the reply says where to preview it, and `publish_draft` puts it
+live. A `published` of false in any reply means readers still get a 404 there, so never hand out its
+address as finished.
+
 **Prefer this for anything bulky.** The document says which tools are GETs; send those as a GET.
 
 **Uploading is the one call that is not JSON.** `upload_asset` takes the file as multipart form

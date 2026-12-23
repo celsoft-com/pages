@@ -53,6 +53,21 @@ A page is served under `/p`, so the page at `/about` is read at `/p/about`.
 A page's title is the first heading in its body, or the `<title>` of an HTML document, unless one is
 given. The title is what the home page lists it as.
 
+## Starting a page as a draft
+
+A new page is live the moment it is published. To look before readers do, ask Claude to start it as
+a draft, or press Save as draft in the admin. The page is then stored with nothing but its working
+copy, at `/preview` followed by its path, and only someone who may write it can see it. To everyone
+else the path is empty: it answers the same not-found page as a path nobody ever used, and the page
+is in no listing and no template, and wraps nothing as a header or footer. A share link
+finds nothing there either. The list of pages shows it to you marked as never published.
+
+Publish the draft and the page is live for the first time. Discard it and the page is gone, since a
+draft was all it was. Editing it never publishes it by accident: a change meant for the live page
+is refused while there is none.
+
+[Copying or moving](transfer.md) it keeps it a draft.
+
 ## Working on a live page
 
 A published page can be revised without anyone seeing the half-finished version. Ask Claude to work
@@ -103,7 +118,8 @@ strands everything filed under the old one. See [copy, move and delete](transfer
 Nothing builds the site, so nothing stops a link to a page that has moved. Ask Claude to check the
 links, or have it do so after a move or a delete, and every link a page wrote out whole is resolved
 against the pages, [assets](assets.md) and [collections](collections.md) that exist: markdown links,
-`href` and `src` attributes, and quoted `/data` and `/assets` URLs in a script. A link that a
+`href` and `src` attributes, and quoted `/data` and `/assets` URLs in a script. A link to a page that was never published is
+listed as broken, as it is for a reader, and marked so you know that publishing the page mends it. A link that a
 template or a script builds from pieces can't be seen, so the answer says how many links it checked
 rather than promising there are no broken ones.
 
