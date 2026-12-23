@@ -14,7 +14,7 @@ import {
   publishDraft,
   saveDraft,
   savePage,
-  slicePage,
+  sliceText,
   startDraft,
   validateMeta,
   workingCopy,
@@ -197,7 +197,7 @@ export const pageEndpoints = {
         published: stored.published,
       };
       if (find === undefined && offset === undefined && limit === undefined) return { ...head, content: page.body };
-      const slice = slicePage(page, { find, offset, limit });
+      const slice = sliceText(page.body, { find, offset, limit });
       return { ...head, total: slice.total, more: slice.more, lines: slice.lines };
     },
   ),

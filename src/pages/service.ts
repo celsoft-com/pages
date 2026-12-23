@@ -207,8 +207,7 @@ export async function findInPages(app: PagesApp, patterns: RegExp[]): Promise<Pa
   return found;
 }
 
-export interface PageSlice {
-  page: Page;
+export interface TextSlice {
   lines: { line: number; text: string }[];
   total: number;
   more: number;
@@ -216,14 +215,51 @@ export interface PageSlice {
 
 const SLICE_CAP = 200;
 
-// Reading a whole page to change one line of it costs the body twice, once in and once back out.
-export function slicePage(page: Page, options: { find?: string; offset?: number; limit?: number }): PageSlice {
-  const all = page.body.split("\n").map((text, index) => ({ line: index + 1, text }));
+// Reading a whole page or file to change one line of it costs the text twice, once in and once back out.
+export function sliceText(source: string, options: { find?: string; offset?: number; limit?: number }): TextSlice {
+  const all = source.split("\n").map((text, index) => ({ line: index + 1, text }));
   const matched = options.find
     ? all.filter((entry) => entry.text.toLowerCase().includes(options.find!.toLowerCase()))
     : all.slice(Math.max(0, (options.offset ?? 1) - 1));
   const limit = Math.max(1, Math.min(options.limit ?? SLICE_CAP, SLICE_CAP));
-  return { page, lines: matched.slice(0, limit), total: all.length, more: Math.max(0, matched.length - limit) };
+  return { lines: matched.slice(0, limit), total: all.length, more: Math.max(0, matched.length - limit) };
+}
+
+// Replaces an exact snippet of `where`, refusing one that is not there or, without all, names several spots.
+// `reader` is the tool that shows the text the snippet is copied from.
+export function replaceExact(
+  source: string,
+  input: { find: string; replace: string; all: boolean },
+  where: string,
+  reader: string,
+): { text: string; replaced: number; lines: number[] } {
+  if (input.find === "") throw new EndpointError(400, "find must not be empty");
+  const occurrences = source.split(input.find).length - 1;
+  if (occurrences === 0)
+    throw new EndpointError(
+      400,
+      `Nothing in ${where} matches that text exactly. Read the part you are editing with ${reader}, ` +
+        `passing find or offset and limit, and copy the snippet from what it returns.`,
+    );
+  if (occurrences > 1 && !input.all)
+    throw new EndpointError(
+      400,
+      `That text appears ${occurrences} times in ${where}. Pass a longer snippet that appears once, ` +
+        `or all: true to replace every occurrence.`,
+    );
+
+  // A function, because a $ in a replacement string would be read as a pattern.
+  const text = input.all
+    ? source.split(input.find).join(input.replace)
+    : source.replace(input.find, () => input.replace);
+  const lines: number[] = [];
+  let cursor = 0;
+  for (let n = 0; n < occurrences; n++) {
+    const at = source.indexOf(input.find, cursor);
+    lines.push(source.slice(0, at).split("\n").length);
+    cursor = at + input.find.length;
+  }
+  return { text, replaced: occurrences, lines };
 }
 
 export async function editPage(
@@ -241,36 +277,13 @@ export async function editPage(
   const page = await getStoredPage(app, path);
   if (!page) throw new EndpointError(400, noPageAt(path));
   if (!page.published && !input.draft) throw new EndpointError(400, neverPublished(path));
-  if (input.find === "") throw new EndpointError(400, "find must not be empty");
   const source = input.draft ? workingCopy(page).body : page.body;
-
-  const occurrences = source.split(input.find).length - 1;
-  if (occurrences === 0)
-    throw new EndpointError(
-      400,
-      `Nothing in ${path} matches that text exactly. Read the part you are editing with get_page, ` +
-        `passing find or offset and limit, and copy the snippet from what it returns.`,
-    );
-  if (occurrences > 1 && !input.all)
-    throw new EndpointError(
-      400,
-      `That text appears ${occurrences} times in ${path}. Pass a longer snippet that appears once, ` +
-        `or all: true to replace every occurrence.`,
-    );
-
-  const body = input.all ? source.split(input.find).join(input.replace) : source.replace(input.find, input.replace);
-  const lines: number[] = [];
-  let cursor = 0;
-  for (let n = 0; n < (input.all ? occurrences : 1); n++) {
-    const at = source.indexOf(input.find, cursor);
-    lines.push(source.slice(0, at).split("\n").length);
-    cursor = at + input.find.length;
-  }
+  const { text: body, replaced, lines } = replaceExact(source, input, path, "get_page");
 
   const saved = input.draft
     ? await saveDraft(app, path, { body })
     : await savePage(app, { path, contentType: page.contentType, title: page.title, body });
-  return { page: saved, replaced: input.all ? occurrences : 1, lines };
+  return { page: saved, replaced, lines };
 }
 
 // The working copy as it stands, or the live page when none has been started, which is what the

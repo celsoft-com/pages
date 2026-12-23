@@ -93,6 +93,9 @@ describe("get_page", () => {
 describe("edit_page", () => {
   it("replaces one exact snippet and reports its line", async () => {
     await call("publish_page", { path: "/a", content: "one\ntwo\nthree" });
+    await call("publish_page", { path: "/s", content: "cost X" });
+    await call("edit_page", { path: "/s", find: "X", replace: "$$1 or $&" });
+    expect(await call("get_page", { path: "/s" })).toMatchObject({ content: "cost $$1 or $&" });
     expect(await call("edit_page", { path: "/a", find: "two", replace: "2" })).toMatchObject({
       replaced: 1,
       lines: [2],
