@@ -62,6 +62,12 @@ they put in it runs as its reader.
 A page keeps full access when it is edited or moved. A copy starts without it. Every page that was on your site
 before this existed has full access already, so it works as it did. You can remove it on the same screen.
 
+One thing works on no page, however old: a plain HTML form, one with no script, that posts to your own site's
+API, such as `<form method="post" action="/api/v1/put_item">`. Whoever clicked it while signed in could change
+your site without knowing, so it is refused with a 403 and nothing changes. If you made such a form on purpose,
+have a script send it with `fetch`, on a page with full access. This changes nothing for a form that posts to
+another site, such as a form service.
+
 ## The address
 
 Paths are lowercased, and `.md`, `.markdown`, `.html` and `.htm` are stripped, so `/About.HTML` and

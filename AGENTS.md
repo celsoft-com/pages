@@ -333,7 +333,9 @@ schema, `invalidates: "all"` and the `site` access point.
   `LayoutScripts` lets through what the head, header and footer write in their source, scripts by a nonce and
   `onclick` code by its hash, and nothing they or a fence print, so never mark finished HTML. `BODY_END` closes a
   tag the body left open, which would otherwise take the footer's nonce, and a body holding a form gets
-  `form-action 'none'`, since the API takes a form post. Every stored page leaves through `rendered` and
+  `form-action 'none'`. On every page, old ones too, the platform refuses a plain form's post to `/api/` that
+  carries cookies: never give an endpoint `forms: true` or list one in `defineApp`'s `forms`, since a stored
+  page could then make its reader send it. Every stored page leaves through `rendered` and
   `sendPage` in [serve.ts](src/serve.ts), previews included; the built-in home list, only layout and escaped titles,
   has no policy. `set_full_access` is not an MCP tool and refuses any
   caller with a cap, so no client can give itself the switch; keep it that way. Edits and moves keep the field,

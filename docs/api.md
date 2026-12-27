@@ -71,7 +71,7 @@ A refused call is an HTTP status and a message saying what was wrong.
 | ---- | ------- |
 | 400 | The arguments were refused. The message says which and why. |
 | 401 | No token, or one that is unknown, expired or revoked. |
-| 403 | A `read` token asked for something other than a read. |
+| 403 | A `read` token asked for something other than a read, or a plain HTML form posted here with a reader's cookies: send it [with a script](pages.md). |
 | 404 | Nothing at that path, or a path you may not reach: the two look the same. |
 | 409 | A revision conflict: the `if_rev` you passed is stale. Re-read and reapply. |
 | 413 | An upload larger than the ceiling, or a call over the size it may be, below. Refused unread. |

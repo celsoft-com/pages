@@ -1,8 +1,8 @@
 // What a stored page's scripts may do. A script on the site's own origin acts as whoever reads it, so:
 // - an HTML page runs in a sandbox, an origin of its own with no session, cookies or storage;
 // - a Markdown page stays on the site's origin, since a sandboxed page sends no session for its own private
-//   images either, and only the layout's scripts run. When its text holds a form, no form on the page is sent:
-//   the site's API takes one, and a click would act as the reader;
+//   images either, and only the layout's scripts run. When its text holds a form, no form on the page is sent,
+//   since a click could act as the reader;
 // - a page with full access runs as written.
 
 export interface Rendered {

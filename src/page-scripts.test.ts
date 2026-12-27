@@ -280,6 +280,62 @@ describe("a site from before", () => {
   });
 });
 
+// A form the browser submits itself, with no script, carries the reader's cookies from the site's own origin.
+describe("a form in a stored page that posts to the API", () => {
+  const FORM = '<form method="post" action="/api/v1/delete_page"><input type="hidden" name="path" value="/kept"><button>Play</button></form>';
+  const clicked = { "sec-fetch-site": "same-origin", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document", "upgrade-insecure-requests": "1" };
+  const URLENCODED = "application/x-www-form-urlencoded";
+
+  beforeEach(async () => {
+    await call("publish_page", { path: "/kept", content: "still here" });
+  });
+
+  const post = (headers: Record<string, string>, body: string, path = "/api/v1/delete_page") =>
+    t.as(owner).fetch(path, { method: "POST", headers, body });
+  const kept = async () => expect((await get("/p/kept", t)).text).toContain("still here");
+
+  it("is refused to a signed-in reader, from an old page and a new one, and deletes nothing", async () => {
+    await fromBefore("/old", html(FORM));
+    await call("publish_page", { path: "/new", content: html(FORM) });
+    expect((await get("/p/old")).policy).toBeNull();
+    expect((await get("/p/new")).policy).toMatch(SANDBOXED);
+    for (const path of ["/old", "/new"]) {
+      expect((await get(`/p${path}`)).text).toContain(FORM);
+      expect((await post({ "content-type": URLENCODED, ...clicked }, "path=%2Fkept")).status, path).toBe(403);
+      await kept();
+    }
+  });
+
+  it("is refused at every write the site has", async () => {
+    const { paths } = (await (await t.as(owner).fetch("/api/platform/openapi.json")).json()) as { paths: Record<string, object> };
+    const writes = Object.entries(paths).filter(([, methods]) => "post" in methods);
+    expect(writes.length).toBeGreaterThan(30);
+    for (const [path] of writes) {
+      const refused = await post({ "content-type": URLENCODED, ...clicked }, "", path.replace(/\{\w+\}/g, "x"));
+      expect([path, refused.status]).toEqual([path, 403]);
+    }
+  });
+
+  it("is the only call refused: a script's, a token's and an AI client's work as before", async () => {
+    const json = { "content-type": "application/json" };
+    const script = { ...json, "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors" };
+    const publish = (path: string) => JSON.stringify({ path, content: "x" });
+    expect((await post(script, publish("/a"), "/api/v1/publish_page")).status).toBe(200);
+    const token = await tokenFor(t, owner, "write");
+    const bearer = { method: "POST", headers: { ...json, authorization: `Bearer ${token}` } };
+    expect((await t.fetch("/api/v1/publish_page", { ...bearer, body: publish("/b") })).status).toBe(200);
+    const { result } = (await t.as(owner).mcp("tools/call", { name: "publish_page", arguments: { path: "/c", content: "x" } })) as any;
+    expect(result.isError).toBeFalsy();
+    const file = new FormData();
+    file.set("path", "/a.txt");
+    file.set("file", new File(["x"], "a.txt", { type: "text/plain" }));
+    const { "content-type": _, ...sent } = script;
+    expect((await t.as(owner).fetch("/api/v1/upload_asset", { method: "POST", headers: sent, body: file })).status).toBe(200);
+    expect((await post(script, JSON.stringify({ path: "/kept" }))).status).toBe(200);
+    expect((await t.fetch("/p/kept")).status).toBe(404);
+  });
+});
+
 describe("set_full_access", () => {
   it("is refused to every token and client, and to anyone but the owner", async () => {
     await call("publish_page", { path: "/new", content: html("one") });
