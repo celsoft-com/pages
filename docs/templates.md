@@ -66,6 +66,11 @@ for example at `/root/templates/card`, and rendered from a fence:
 It is an ordinary page, edited like any other. The site's header and footer are stored templates
 too, named in the settings, and they see the page they wrap; see [pages](pages.md).
 
+A stored template on a [private path](privacy.md) reads as missing unless the page itself is inside
+that path, so a public page can't show what you closed. That holds for `render`, `include` and
+`layout`. The header and footer are the exception: one kept on a private path still wraps every page,
+because naming it in the settings puts it there, but a template it renders follows the page it wraps.
+
 ## When one breaks
 
 A template that fails renders its error in place of its output, so one bad fence costs its own block

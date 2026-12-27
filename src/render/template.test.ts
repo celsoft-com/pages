@@ -1,5 +1,6 @@
 import { testApp } from "@celsoft/platform/testing";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { sql } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as service from "../pages/service";
 import app from "../worker";
 
@@ -55,3 +56,76 @@ it("renders nested templates within the limit when every read waits, reading eac
   expect(html).toContain('<a class="row" href="/essay/e1">Essay 1</a>');
   for (const path of Object.keys(TEMPLATES)) expect(reads.get(path)).toBe(1);
 }, 30000);
+
+describe("a template on a private path", () => {
+  const PRIVATE = "the private plan";
+  const fence = (source: string) => `# Page\n\n\`\`\`pages\n${source}\n\`\`\``;
+  const read = async (url: string, as: { fetch: typeof t.fetch } = t) => {
+    const response = await as.fetch(url);
+    expect(response.status).toBe(200);
+    return response.text();
+  };
+  const template = (path: string, content: string) => call("publish_page", { path, content, format: "html" });
+
+  async function siteWriter() {
+    const writer = await t.signUp("writer@example.com");
+    await t.db.execute(sql`insert into access_grant (point_id, user_id, level) values ('site', ${writer.id}::uuid, 3)`);
+    return t.as(writer);
+  }
+
+  beforeEach(async () => {
+    await template("/secret/plan", PRIVATE);
+    await call("set_privacy", { path: "/secret", private: true });
+  });
+
+  it.each(["render", "include", "layout"])("reads as missing to {%% %s %%} on a page outside that path", async (tag) => {
+    const writer = await siteWriter();
+    const publish = (path: string, content: string, format = "markdown") =>
+      writer.call("publish_page", { path, content, format } as never);
+    await publish("/leak", fence(`{% ${tag} "/secret/plan" %}`));
+    await publish("/none", fence(`{% ${tag} "/secret/none" %}`));
+    await publish("/shared", `{% ${tag} "/secret/plan" %}`, "html");
+    await publish("/nested", fence('{% render "/shared" %}'));
+
+    const leak = await read("/p/leak");
+    expect(leak).toContain("Template error");
+    expect(leak.replaceAll("/secret/plan", "/secret/none")).toBe(await read("/p/none"));
+    for (const url of ["/p/leak", "/p/nested", "/preview/leak", "/preview/nested", "/preview-layout/p/leak"])
+      expect(await read(url, t.as(owner))).not.toContain(PRIVATE);
+    expect(await read("/p/nested")).not.toContain(PRIVATE);
+  });
+
+  it.each(["render", "include", "layout"])("still answers {%% %s %%} on a page inside that path, and only there", async (tag) => {
+    const content = fence(`{% ${tag} "/secret/plan" %}`);
+    await call("publish_page", { path: "/secret/page", content });
+    await call("publish_page", { path: "/other/page", content });
+    await call("set_privacy", { path: "/other", private: true });
+    for (const root of ["/p", "/preview", "/preview-layout/p"]) {
+      expect(await read(`${root}/secret/page`, t.as(owner))).toContain(PRIVATE);
+      expect(await read(`${root}/other/page`, t.as(owner))).not.toContain(PRIVATE);
+    }
+  });
+
+  it("follows the same rule when the layout draft holds it", async () => {
+    await call("publish_page", { path: "/leak", content: fence('{% render "/secret/plan" %}') });
+    await call("publish_page", { path: "/secret/page", content: fence('{% render "/secret/plan" %}') });
+    await call("save_layout_draft", { templates: [{ path: "/secret/plan", content: "the drafted plan" }] });
+    expect(await read("/preview-layout/p/secret/page", t.as(owner))).toContain("the drafted plan");
+    const leak = await read("/preview-layout/p/leak", t.as(owner));
+    expect(leak).toContain("Template error");
+    expect(leak).not.toMatch(/the (drafted|private) plan/);
+  });
+
+  it("still wraps every page as the header the settings name, though what it renders follows the page", async () => {
+    await template("/secret/header", '<nav>the header</nav>{% if page.path == "/nav" %}{% render "/secret/plan" %}{% endif %}');
+    await call("set_site_info", { header: "/secret/header" });
+    await call("publish_page", { path: "/about", content: "# About" });
+    await call("publish_page", { path: "/nav", content: "# Nav" });
+    for (const root of ["/p", "/preview-layout/p"]) {
+      expect(await read(`${root}/about`, t.as(owner))).toContain("the header");
+      const nav = await read(`${root}/nav`, t.as(owner));
+      expect(nav).toContain("Template error");
+      expect(nav).not.toContain(PRIVATE);
+    }
+  });
+});

@@ -8,6 +8,8 @@ import { renderTemplate, type TemplateContext } from "./template";
 
 // The settings and the two stored templates they name, rendered for the page they will wrap. A
 // named page that has gone renders as the built-in piece rather than failing every page on the site.
+// One on a private path still wraps every page, since naming it in the settings is choosing to show it;
+// what it renders by name follows the page it wraps.
 export interface Chrome {
   site: SiteSettings;
   header: string;

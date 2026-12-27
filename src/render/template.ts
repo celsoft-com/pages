@@ -125,11 +125,18 @@ function limitDepth(liquid: Liquid): void {
 // the request path, and one that never finishes takes the site down with it. The render limit counts
 // waiting too, so each template is read from storage and parsed once per render: Liquid checks a file
 // exists before reading it, and a row rendered in a loop would otherwise be read again on every pass.
-export function engine(app: PagesApp, view?: LayoutView): Liquid {
+// A template this response may not show reads as one that is missing, as a collection does.
+export function engine(app: PagesApp, scope: string | null, view?: LayoutView): Liquid {
   const read = new Map<string, Promise<Page | null>>();
   const named = (file: string): Promise<Page | null> => {
     const path = normalizePath(file);
-    if (!read.has(path)) read.set(path, view ? view.page(path) : getPage(app, path));
+    if (!read.has(path))
+      read.set(
+        path,
+        Promise.all([visibleFrom(app, scope, [path], (p) => p), view ? view.page(path) : getPage(app, path)]).then(
+          ([open, page]) => (open.length > 0 ? page : null),
+        ),
+      );
     return read.get(path)!;
   };
   const liquid = new Liquid({
@@ -168,7 +175,7 @@ export interface TemplateContext {
 
 // Throws where renderTemplate shows the error. A file is named in what is thrown.
 export async function renderStrict(source: string, context: TemplateContext, file?: string): Promise<string> {
-  const liquid = engine(context.app, context.view);
+  const liquid = engine(context.app, context.input.scope, context.view);
   return liquid.render(liquid.parse(source, file), {
     page: context.input.page ? pageValue(context.input.page) : null,
     site: new SiteDrop(context.app, context.input.scope, context.site.title, context.site.description),

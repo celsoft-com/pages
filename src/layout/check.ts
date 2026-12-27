@@ -44,7 +44,7 @@ function* rendersIn(templates: Template[]): Generator<{ name: string; line: numb
 // tree, and liquidjs's own analysis follows that until memory runs out.
 async function brokenTemplates(app: PagesApp, view: LayoutView, drafted: string[]): Promise<Problem[]> {
   const found: Problem[] = [];
-  const liquid = engine(app, view);
+  const liquid = engine(app, null, view);
   const seen = new Set(drafted);
   // A set takes additions while it is walked.
   for (const path of seen) {

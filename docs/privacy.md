@@ -29,9 +29,10 @@ someone else should see a page that is not for everyone.
 
 Private pages drop out of the site's contents at `/`, collections drop out of the index of
 collections, and a public page's templates list neither, for everybody, link holders included: those
-lists are one copy for every visitor, so they can only show what a stranger may see. A page inside a
-private path is different: its templates list that path's pages and collections too, so a private
-series keeps its numbering and its navigation.
+lists are one copy for every visitor, so they can only show what a stranger may see. A public page
+can't render a [stored template](templates.md) from a private path either. A page inside a private
+path is different: its templates list that path's pages and collections too, and render its stored
+templates, so a private series keeps its numbering and its navigation.
 
 Someone you invited who signs in reads the site through the tools as a stranger reads it in a
 browser: listings and searches leave out every private path, and naming one answers as if nothing
