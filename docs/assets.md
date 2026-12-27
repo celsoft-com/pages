@@ -51,12 +51,29 @@ icon, and the first of those names found wins. Uploading one is the whole of cha
 no setting. Until you upload one, the site serves a built-in default, so a brand new site has an
 icon before it has a page.
 
-## Size
+## Adding files
 
-A file has a size ceiling: 10 MB over the REST API, where it goes as multipart form data, and 5 MB
-from an MCP client, which sends it as base64. A file over it is refused before it is read. That
-ceiling is the host's, not a setting, so there is no larger endpoint and no way to send a file in
-pieces. Something bigger has to be made smaller first.
+Ask Claude: "put this video on my trip page". Each file can be up to 100 MB. That ceiling is the
+host's, not a setting, and a file can't be sent in pieces, so something bigger has to be made smaller
+first.
+
+How the file gets there is Claude's to work out:
+
+- **Claude has the file and a shell**, as in Claude Code: it sends the file straight to the site.
+- **Claude can't send it**, because the file is on your computer or phone, or its shell can't reach your
+  site: it gives you a link. Open it, sign in if you're asked to, and choose your files or drop them on
+  the page. Then tell Claude they're there, within the hour.
+
+The link opens only for you, for 24 hours, and it only takes files. Nothing you add is on the site until
+Claude publishes it, and a file nobody publishes is deleted.
+
+You can also upload a file yourself in the admin, under **Assets**.
+
+## Several files at once
+
+Files uploaded together go live together. A page whose sounds and the list naming them both change never
+serves the new list with the old sounds, and if one file is refused, none of them changes. A page already
+kept at the edge can take about a second to catch up, as after any change.
 
 ## Reading one back
 

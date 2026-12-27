@@ -71,12 +71,14 @@ schema, `invalidates: "all"` and the `site` access point.
   - `/preview-assets/<path>`: a file as its writer reads it, hidden or not.
   - `/preview-layout`, `/preview-layout/p/<path>` and `/preview-layout/assets/<path>`: the live site
     wearing the layout draft.
+  - `/drop/<id>`: where a person adds files for Claude to publish.
   - `/favicon.ico`: the site icon.
-- **Static files** are `dist/`, served before the Worker: the admin, which Vite builds there, and
-  [public/](public)'s files, such as `robots.txt`, which Vite copies in beside it.
+- **Static files** are `dist/`, served before the Worker: the admin and the drop page's script and
+  styles, which Vite builds there, and [public/](public)'s files, such as `robots.txt`, which Vite copies in beside it.
 - **Storage:** every page, collection and asset is a file in `app.files`
   ([store.ts](src/store.ts) names them: `pages/<path>.json`, `data/<path>.json`,
-  `assets/<key>`), and the file is the truth. Postgres ([schema.ts](src/schema.ts)) holds a summary
+  `asset-files/<uuid>`), and the file is the truth. An asset's row names the file its bytes are in, and one with
+  no name there is from before that and sits at `assets/<key>`. Postgres ([schema.ts](src/schema.ts)) holds a summary
   row per page, collection and asset for listings, `site_values` for the settings and the
   owner's instructions, and `layout_pieces` for the layout draft and the layout before the last publish.
 - **Accounts:** the platform's sign-in at `/login` and `/signup`. Sign-up is by invite, and the
@@ -99,6 +101,13 @@ schema, `invalidates: "all"` and the `site` access point.
   each writes the summary row after the file in the same function, so `list_pages` and `list_collections` answer
   from one query without opening every file. [store.test.ts](src/store.test.ts) fails on a second writer,
   because one reads as ordinary code and fails silently, in the listing only.
+- **An asset's row says which file is live, so a batch switches at once.** New bytes always go to a new file
+  (`newAssetFile`), never over one being served. `putAssets` stores every file first, then `pointRows` switches
+  all the rows in one transaction, and only then do the replaced files go; a failure before the switch leaves
+  every path as it was and removes what was stored. A move only changes rows. Never write bytes over an asset's
+  live file, and always find it with `assetFile`, never from the key.
+- **A file is never whole in memory.** Each can be 100 MB and a Worker has 128, so bytes are hashed, copied and
+  stored as streams: `file.stream()` or `app.files.put(path, file, type)`, never `arrayBuffer()` on an upload.
 - **A page has a live copy and at most one working copy.** `draft` on `Page` holds the body, title, format and
   meta being written; readers, listings, templates and the transfer scan see only the live fields, so revising a
   published page never takes it off the site. `/preview/<path>` renders the working copy, chrome and templates
@@ -272,9 +281,20 @@ schema, `invalidates: "all"` and the `site` access point.
   out the URLs. `get_asset` returns a text file, because a client with no HTTP of its own, such as a Claude
   artifact, could not change a stylesheet otherwise: `assetText` in [service.ts](src/assets/service.ts) refuses one
   whose type is not text, whose bytes are not UTF-8 or that is over `MAX_TEXT`, and the gate is the file's own. `upload_asset` is the one tool taking bytes in, through the platform's `upload()` input field:
-  multipart form data over the API, base64 from an MCP client, and the size checked by the platform before the
-  handler runs, so both doors arrive as the same `File`. Never add a tool that returns binary bytes, and never build an
-  upload route by hand or take base64 in a JSON field.
+  multipart form data over the API, base64 from an MCP client, or the id of an upload sent ahead with the
+  platform's `create_upload`, and the size checked by the platform before the handler runs, so all arrive as a
+  `File`. It checks the gate on every path before it stores anything. Never add a tool that returns binary bytes,
+  never build an upload route by hand or take base64 in a JSON field, and never name an endpoint `create_upload`.
+- **The drop page only takes files, and only its maker's.** When a client can't send a file itself,
+  `create_drop_link` makes a link ([drops.ts](src/drops.ts)) that opens for that user alone, for a day. The page
+  ([drop-page/](drop-page)) sends through the platform's uploads and records which arrived, and the client reads
+  them back with `get_dropped_files` and publishes them with `upload_asset`. A script in a stored page acts as
+  whoever reads it, so nothing a browser can call may name a dropped file or its upload: both tools are MCP only,
+  and reading back takes the key the client got with the link, stored as a hash. The page itself
+  ([drop-page.ts](src/drop-page.ts)) is the same for everyone, refuses frames, runs only its own bundle and cuts
+  itself off from whatever opened it. Never loosen one of those, and never answer the page with an upload id.
+- **The drop page's components are Service Dark's.** `drop-page/service-dark/` is the kit copied unchanged from
+  the platform. Never edit or restyle one, or add one there: ask for it in the design system, then copy it.
 - **Every URL the site hands out comes from `APP_URL`.** `urlFor` and `dataUrl` in
   [shared.ts](src/endpoints/shared.ts) build them from `app.env.APP_URL`, the address of whichever deploy is
   running, preview or production, since an endpoint never sees the request. Never build one from a request URL.
@@ -327,7 +347,8 @@ schema, `invalidates: "all"` and the `site` access point.
 - **Items change one at a time.** Every data tool reads or writes a single item, so editing one costs one small call.
   Never add a tool that makes a client send a whole collection back to change one field.
 - **An endpoint is defined once, and its schemas are the reference.** Every operation is one `endpoint()` in
-  [src/endpoints/](src/endpoints), served at both doors, so a tool cannot exist on one and not the other. Its
+  [src/endpoints/](src/endpoints), served at both doors unless its `serve` says why not, as the drop page's do: two for the client alone and two
+  for the page alone. Its
   `description`, its `access`, and a `.describe()` on every field of its `input` and `output` are required in
   practice: they are what a client reads, and the output shape is published API, since the REST body is the
   result itself. Changing a result field breaks every service calling it. Never add a route that does not come
@@ -426,7 +447,7 @@ schema, `invalidates: "all"` and the `site` access point.
   `--env-file`, into its own process. A site URL must be https (plain http only to this machine), and a
   token goes only to its own site's origin: an asset URL elsewhere is fetched without it. An export
   keeps every file inside its `assets/` folder and refuses one that would land outside, whether a site's
-  listing or a `content.json` names it, and `upload_asset` refuses a filename with a slash or control
+  listing or a `content.json` names it, and `upload_asset` keeps only the last part of a filename that is a path and refuses a backslash or control
   character. One source goes to one target, never merged. A page never published stays so: it is exported with
   `published: false`, and a target whose `publish_page` takes no `draft` is refused before anything is written,
   since it would put the page live. `--own-origin <url>` points a `<meta>` or `<link>` naming

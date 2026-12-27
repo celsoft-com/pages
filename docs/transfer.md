@@ -68,8 +68,8 @@ is ever reused for different content.
   Refuses `/_collections` as a bundle path and as a collection path.
 - **Normalizes both paths by kind.** Assets use `normalizeAssetPath` so a filename survives; pages and
   collections use `normalizePath`, and a trailing `.json` on a collection is ignored.
-- **Atomic.** Every source is read and every target staged before a byte is written; each write carries its
-  own undo and a failure unwinds in reverse. A partially populated target is never observable.
+- **Atomic.** Every source is read before anything is written; each write carries its own undo and a failure
+  unwinds in reverse. A file that moves keeps its stored bytes, so even a large one moves at once. A partially populated target is never observable.
 - **A bundle verb always asks twice.** Without `confirm: true` it changes nothing and returns the inventory
   it would write or remove.
 

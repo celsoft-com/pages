@@ -1,7 +1,7 @@
 ---
 name: pages-api
-description: "Publish and edit pages, data collections and assets on a self-hosted pages site over its REST API. Use whenever the work is content on such a site: writing or editing a page, adding or changing records in a collection, uploading an image, reorganizing paths, or making something private. Also use when setting up or diagnosing access to one."
-verified: 2026-11-03
+description: "Publish and edit pages, data collections and assets on a self-hosted pages site over its REST API. Use whenever the work is content on such a site: writing or editing a page, adding or changing records in a collection, uploading images, video or other files, reorganizing paths, or making something private. Also use when setting up or diagnosing access to one."
+verified: 2026-12-26
 ---
 
 # Working with a pages site
@@ -83,6 +83,19 @@ printf 'Authorization: Bearer %s\n' "$PAGES_API_TOKEN" |
   curl -sS -H @- -F file=@shot.png -F path=/notes/shot.png "$PAGES_SITE_URL/api/v1/upload_asset"
 ```
 
+**Over 10 MB, or several files that must go live together, send them ahead first.** Each file can be up to
+100 MB. The site's document describes both calls:
+
+1. POST `/api/platform/uploads` with your token and `{"files": [{"name", "type", "bytes", "sha256"}]}`, one
+   entry per file, `sha256` from `shasum -a 256`. The reply gives each an `upload` id and a one-use `url`.
+2. `curl -sS -T video.mp4 "<url>"` for each, within 15 minutes. The url is a credential of its own, so send
+   no token with it.
+3. Call `upload_asset` with `files` as `[{"upload": "<id>"}]` and `paths` naming where each goes, in the same
+   order. It is plain JSON, so `scripts/pages-call upload_asset /tmp/args.json` does it. All of them go live
+   together, or none does.
+
+Then give the owner the link of the page that shows the files, and leave ids, hashes and commands out of it.
+
 Read the error status, not just the body: 409 means a revision moved and the write was refused,
 which a retry loop must handle by re-reading rather than resending.
 
@@ -125,11 +138,11 @@ alone is refused while it would leave files open. The refusal names them and the
 the conversation to encode it by hand: the file is the point at which the bytes stop being something
 anyone has to look at.
 
-**A file too big is a dead end, not a different door.** The size ceiling is the host's, so there
-is no bulk endpoint hiding somewhere, no way to send a file in pieces and nothing to be gained by
-trying another client. A photograph over the limit has to be resized or recompressed before it goes
-up. Say that to the owner rather than retrying, and never quietly upload a cropped or degraded
-version of what they gave you.
+**A file over 100 MB is a dead end, not a different door.** The size ceiling is the host's, so there
+is no way to send a file in pieces and nothing to be gained by trying another client. It has to be made
+smaller before it goes up. Say so to the owner in plain words, such as "that video is 140 MB and the most
+your site takes is 100", rather than retrying, and never quietly upload a cropped or degraded version of
+what they gave you.
 
 ## Making a call from a shell
 

@@ -82,9 +82,42 @@ reading the sentence.
 
 No tool returns the contents of a file: a reply is text in the caller's context, and a photograph
 spent there is one nobody can look at. Read a stored file by fetching its `/assets` URL over HTTP.
-Uploads go the other way through `upload_asset`: multipart form data over REST, where `curl -F
-file=@photo.jpg -F path=/kitchens/photo.jpg` is the whole call, and base64 from an MCP client. See
-[images and files](assets.md).
+Uploads go the other way through `upload_asset`. A small file goes in the call itself: multipart form
+data over REST, where `curl -F file=@photo.jpg -F path=/kitchens/photo.jpg` is the whole call, and
+base64 from an MCP client.
+
+### Large files, and several at once
+
+A file over about 10 MB, or any but the smallest from an MCP client, is sent ahead of the call:
+
+1. **Create:** `POST /api/platform/uploads`, or the `create_upload` tool over MCP, with each file's
+   `name`, `type`, size in `bytes` and `sha256`. Each gets an `upload` id and a one-use `url`.
+2. **Send:** `curl -T video.mp4 "<url>"` within 15 minutes. The URL needs no token, takes that exact
+   file once and never gives anything back.
+3. **Publish:** call `upload_asset` within the hour, as the same person, with `{"upload": "<id>"}` where a
+   file goes. Nothing is on the site until this call.
+
+```
+curl -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"files":[{"upload":"<id>"},{"upload":"<id>"}],"paths":["/tour/map.json","/tour/song.mp3"]}' \
+  https://<your-site>/api/v1/upload_asset
+```
+
+`files` with `paths`, in the same order, go live together or not at all: at most 200 files, each up to
+100 MB. Every path is checked before anything is stored, and each must end as its file's name does. When
+the call is refused, the same ids work again.
+
+A person can have 200 files and 1 GB waiting at once.
+
+### Files a person adds in their browser
+
+An MCP client that can't send a file calls `create_drop_link` and gives its user the link. They sign in and
+add files there, and the client reads which arrived with `get_dropped_files` and publishes them as above.
+The link opens only for the user whose client made it. Reading the files back also takes the `key` that
+came with the link, which the client keeps to itself: anything else acting as that user, such as a script on
+a page they are reading, can't learn what they added.
+
+See [images and files](assets.md).
 
 ## The owner's instructions
 

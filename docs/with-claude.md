@@ -52,13 +52,18 @@ you keep and a site you rebuild.
 
 ## Pictures and files
 
-Claude can upload an image it has: one you attached to the chat, one it made, one it fetched. Ask
-for it to be filed under the page that uses it.
+Say what you want on the page:
 
-> Put these three photos under /kitchens and use them on that page.
+> Put this video on my trip page.
 
-Files have a size ceiling set by the host, so a large photo has to be made smaller before it goes
-up. Claude cannot hand you a file back down the chat: to see one, open its URL. See
+> Put these three photos on the kitchens page, biggest first.
+
+Claude uploads what it can reach. For a file only you have, it gives you a link to a page where you add
+it: sign in, choose the file or drop it there, and tell Claude it's done. The link is yours alone, and
+nothing is on your site until Claude publishes it.
+
+Each file can be up to 100 MB, so a longer video needs a smaller export first. Claude tells you when one
+is too big. It can't hand you a file back down the chat: to see one, open its URL. See
 [images and files](assets.md).
 
 ## Moving things later
