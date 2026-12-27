@@ -199,11 +199,11 @@ export const layoutEndpoints = {
         header: z
           .string()
           .optional()
-          .describe("Path of the template placed before the content, stored or drafted. Empty means the built-in header."),
+          .describe("Path of the template placed before the content, stored or drafted. Refused if there is none. Empty means the built-in header."),
         footer: z
           .string()
           .optional()
-          .describe("Path of the template placed after the content, stored or drafted. Empty means the built-in footer."),
+          .describe("Path of the template placed after the content, stored or drafted. Refused if there is none. Empty means the built-in footer."),
         theme: z.enum(["default", "none"]).optional().describe("none drops the built-in styles and chrome"),
         templates: z
           .array(
@@ -326,7 +326,8 @@ export const layoutEndpoints = {
       description:
         "Put back the layout that was live before the last publish_layout_draft, in one step: every piece that publish " +
         "replaced returns, and one it added is removed. Anything else on the site stays. Calling it again returns to " +
-        "the newer layout. Refused when one of those pieces changed on the live site since, unless overwrite is true. " +
+        "the newer layout. Refused when one of those pieces changed on the live site since, unless overwrite is true, and when the header or " +
+        "footer it names is no longer stored. " +
         `The layout draft, if there is one, is left alone. ${LAYOUT}`,
       access,
       input: z.object({ overwrite: OVERWRITE }),

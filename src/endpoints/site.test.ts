@@ -1,4 +1,5 @@
 import { testApp } from "@celsoft/platform/testing";
+import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import app from "../worker";
 
@@ -54,6 +55,25 @@ describe("get_site and set_site_info", () => {
       header: "/root/chrome/header",
     });
     expect((await call("set_site_info", { header: "" })).header).toBe("");
+  });
+
+  it("names a private page for the owner only, and answers a manager who cannot open it as for a missing one", async () => {
+    await call("publish_page", { path: "/secret/plan", content: "<nav>the plan</nav>", format: "html" });
+    await call("set_privacy", { path: "/secret", private: true });
+    await call("publish_page", { path: "/about", content: "# About" });
+    const manager = await t.signUp("manager@example.com");
+    await t.db.execute(sql`insert into access_grant (point_id, user_id, level) values ('site', ${manager.id}::uuid, 5)`);
+    for (const part of ["header", "footer"]) {
+      const answer = (path: string) => refusal(t.as(manager).call("set_site_info", { [part]: path }));
+      const closed = await answer("/secret/plan");
+      expect(closed).toMatch(/^400 No page is stored at \/secret\/plan/);
+      expect(closed!.replaceAll("plan", "none")).toBe(await answer("/secret/none"));
+      expect(await (await t.fetch("/p/about")).text()).not.toContain("the plan");
+
+      await call("set_site_info", { [part]: "/secret/plan" });
+      expect(await (await t.fetch("/p/about")).text()).toContain("the plan");
+      await call("set_site_info", { [part]: "" });
+    }
   });
 
   it("refuses a theme it does not know", async () => {

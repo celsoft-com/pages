@@ -2,6 +2,7 @@ import { EndpointError } from "@celsoft/platform";
 import { normalizePath } from "../pages/path";
 import type { PagesApp } from "../pages-app";
 import { getPage } from "../pages/service";
+import { readableBy } from "../privacy";
 import { getSettings } from "../settings";
 import type { LayoutView, SiteSettings } from "../types";
 import { renderTemplate, type TemplateContext } from "./template";
@@ -42,11 +43,12 @@ export async function loadChrome(
 }
 
 // A name that points at nothing would silently render the built-in piece on every page, so a path
-// is only accepted once a template is stored there.
+// is only accepted once a template is stored there. Naming one shows it to everyone, so one the caller may not
+// read is refused, in the same words.
 export async function templatePath(app: PagesApp, field: "header" | "footer", raw: string): Promise<string> {
   if (raw.trim() === "") return "";
   const path = normalizePath(raw);
-  if (!(await getPage(app, path)))
+  if (!(await readableBy(app, (p) => getPage(app, p))(path)))
     throw new EndpointError(
       400,
       `No page is stored at ${path} to use as the ${field}. Publish the template there first, as an html page.`,

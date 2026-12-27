@@ -58,11 +58,12 @@ const change = () =>
     assets: [{ path: "/root/site.css", content: "body { color: blue }" }],
   });
 
-async function siteWriter() {
-  const writer = await t.signUp("writer@example.com");
-  await t.db.execute(sql`insert into access_grant (point_id, user_id, level) values ('site', ${writer.id}::uuid, 3)`);
-  return t.as(writer);
+async function granted(name: string, level: number) {
+  const user = await t.signUp(`${name}@example.com`);
+  await t.db.execute(sql`insert into access_grant (point_id, user_id, level) values ('site', ${user.id}::uuid, ${level})`);
+  return t.as(user);
 }
+const siteWriter = () => granted("writer", 3);
 
 async function readToken() {
   const minted = await t.as(owner).fetch("/api/auth/api-key/create", {
@@ -257,6 +258,80 @@ describe("to anyone who may not change the site's settings", () => {
   });
 });
 
+describe("a private template, to a manager of the site who cannot open it", () => {
+  const PLAN = "/secret/plan";
+  const as = (user: { call: unknown }): Call => (name, input = {}) => (user.call as Call)(name, input);
+
+  async function secret(content = "<nav>the plan</nav>") {
+    await site();
+    await call("publish_page", { path: PLAN, content, format: "html" });
+    await call("set_privacy", { path: "/secret", private: true });
+    const user = await granted("manager", 5);
+    return { manager: as(user), preview: async () => (await user.fetch("/preview-layout/p/about")).text() };
+  }
+
+  it("cannot be named as the header or footer, and answers as a missing one", async () => {
+    const { manager, preview } = await secret();
+    for (const part of ["header", "footer"]) {
+      const answer = (path: string) => refusal(manager("save_layout_draft", { [part]: path }));
+      const closed = await answer(PLAN);
+      expect(closed).toMatch(/^400 No template is stored or drafted at \/secret\/plan/);
+      expect(closed!.replaceAll("plan", "none")).toBe(await answer("/secret/none"));
+      expect(await preview()).not.toContain("the plan");
+    }
+    expect((await manager("get_layout_draft")).pieces).toEqual([]);
+  });
+
+  it("is still the owner's to name, preview and publish, and nobody else's to publish", async () => {
+    const { manager } = await secret();
+    expect((await call("save_layout_draft", { header: PLAN })).problems).toEqual([]);
+    expect(await preview("/p/about")).toContain("the plan");
+    expect((await manager("get_layout_draft")).problems).toEqual([
+      { part: "header", message: expect.stringContaining("no template is stored or drafted there") },
+    ]);
+    expect(await refusal(manager("publish_layout_draft"))).toMatch(/^400 The layout draft has problems/);
+    expect(await read("/p/about")).toContain("old nav");
+    await call("publish_layout_draft");
+    expect(await read("/p/about")).toContain("the plan");
+  });
+
+  it("shows in no problem, whether a drafted template renders it, it is the live header or it is the home page", async () => {
+    const { manager } = await secret("the plan {% nope %}");
+    const problems = async (path: string) =>
+      (await manager("save_layout_draft", { templates: [{ path: HEADER, content: `{% render "${path}" %}` }] })).problems;
+    const closed = await problems(PLAN);
+    expect(closed).toMatchObject([{ part: "template", path: HEADER, line: 1 }]);
+    expect(JSON.parse(JSON.stringify(closed).replaceAll("plan", "none"))).toEqual(await problems("/secret/none"));
+
+    await call("set_site_info", { header: PLAN });
+    const save = (content: string) => manager("save_layout_draft", { templates: [{ path: HEADER, content }] });
+    expect((await save("<nav>fine</nav>")).problems).toEqual([]);
+
+    await call("set_site_info", { header: HEADER });
+    await call("publish_page", { path: "/root", title: "Hush hush", content: "# Hush hush" });
+    await call("set_privacy", { path: "/root", private: true });
+    await call("publish_page", { path: "/chrome/header", content: "<nav>old nav</nav>", format: "html" });
+    await call("discard_layout_draft");
+    const named = await manager("save_layout_draft", {
+      header: "/chrome/header",
+      templates: [{ path: "/chrome/header", content: "{% render page.title %}" }],
+    });
+    expect(JSON.stringify(named.problems)).not.toMatch(/hush/i);
+  });
+
+  it("does not come back with the layout before, once its path was closed", async () => {
+    await site();
+    await call("save_layout_draft", { header: "/new", templates: [{ path: "/new", content: "<nav>new nav</nav>" }] });
+    await call("publish_layout_draft");
+    await call("set_privacy", { path: HEADER, private: true });
+    const manager = as(await granted("manager", 5));
+    expect(await refusal(manager("restore_layout"))).toMatch(/^400 No template is stored or drafted at \/root\/chrome\/header/);
+    expect(await read("/p/about")).toContain("new nav");
+    await call("restore_layout");
+    expect(await read("/p/about")).toContain("old nav");
+  });
+});
+
 describe("publish_layout_draft", () => {
   it("puts every piece live together, on pages kept before it too", async () => {
     await site();
@@ -424,7 +499,11 @@ describe("broken Liquid", () => {
     const nested = await call("save_layout_draft", { templates: [{ path: HEADER, content: '{% render "/root/t/live" %}' }] });
     expect(nested.problems).toMatchObject([{ part: "template", path: "/root/t/live", line: 3 }]);
     await call("discard_layout_draft");
-    expect((await call("save_layout_draft", { footer: "/root/chrome/none" })).problems).toEqual([
+    expect(await refusal(call("save_layout_draft", { footer: "/root/chrome/none" }))).toMatch(
+      /^400 No template is stored or drafted at \/root\/chrome\/none to use as the footer/,
+    );
+    await call("save_layout_draft", { footer: "/root/chrome/none", templates: [{ path: "/root/chrome/none", content: "x" }] });
+    expect((await call("discard_layout_draft", { part: "template", path: "/root/chrome/none" })).problems).toEqual([
       { part: "footer", message: expect.stringContaining("/root/chrome/none") },
     ]);
   });

@@ -153,6 +153,12 @@ export async function refsSeen(
   );
 }
 
+// A read by path that answers for one this caller may not read as for one with nothing there.
+export const readableBy =
+  <T>(app: PagesApp, read: (path: string) => Promise<T | null>) =>
+  async (path: string): Promise<T | null> =>
+    (await allowed(app, [path], (p) => p)).length > 0 ? read(path) : null;
+
 async function keep<T>(
   access: PagesApp["access"],
   items: readonly T[],

@@ -2,6 +2,7 @@ import { type Template, toValueSync } from "liquidjs";
 import { templateInput, engine, renderStrict } from "../render/template";
 import { normalizePath, ROOT_BUNDLE } from "../pages/path";
 import type { PagesApp } from "../pages-app";
+import { readableBy } from "../privacy";
 import type { LayoutPart, LayoutView } from "../types";
 
 export interface Problem {
@@ -65,8 +66,10 @@ async function brokenTemplates(app: PagesApp, view: LayoutView, drafted: string[
 
 // Everything that would break a reader's page and can be known before one asks for it: a drafted template
 // that does not parse, or renders one that is missing or does not; a header or footer naming nothing; and a
-// header or footer that fails on the home page.
-export async function layoutProblems(app: PagesApp, view: LayoutView, pieces: Drafted[]): Promise<Problem[]> {
+// header or footer that fails on the home page. A page the caller may not read counts as missing, so no problem
+// says that it exists or quotes it.
+export async function layoutProblems(app: PagesApp, draft: LayoutView, pieces: Drafted[]): Promise<Problem[]> {
+  const view = { ...draft, page: readableBy(app, draft.page) };
   const drafted = pieces.flatMap((piece) => (piece.part === "template" ? [piece.path] : []));
   const found = await brokenTemplates(app, view, drafted);
 

@@ -294,6 +294,12 @@ schema, `invalidates: "all"` and the `site` access point.
   `orphaned_unseen` without naming where they are. A reply that carries `refs` (`list_collections`, `list_bundle`,
   `check_refs` and the transfers) passes them through `refsSeen` in [privacy.ts](src/privacy.ts), which keeps the
   field and makes a target the caller cannot open null, so a writer sees a constraint they would drop.
+- **Naming a header or footer shows it to everyone, so only someone who may read it can name it.** A page handler is
+  blind, so the check is where the name is written: `set_site_info`, `save_layout_draft` and `restore_layout` each
+  look the template up through `readableBy` in [privacy.ts](src/privacy.ts), which answers for a path the caller may
+  not read as for one with nothing there. `layoutProblems` reads every page through it too, so no problem names or
+  quotes one. The owner may name a private template, and it then wraps every page. A new door to those two settings
+  owes the same check.
 - **Bytes leave by HTTP, and only text through a tool.** A tool result is text in the calling agent's context, so
   a binary asset never comes back that way: `/assets/<path>` is the only way to read one, and `list_assets` hands
   out the URLs. `get_asset` returns a text file, because a client with no HTTP of its own, such as a Claude

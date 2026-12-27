@@ -22,6 +22,7 @@ import {
   writePageFile,
 } from "../pages/service";
 import { type PagesApp, pointsFor } from "../pages-app";
+import { readableBy } from "../privacy";
 import { layoutPieces } from "../schema";
 import { getSettings, saveSettings } from "../settings";
 import type { LayoutPart, LayoutView, Page, SiteSettings } from "../types";
@@ -104,15 +105,34 @@ async function liveContent(app: PagesApp, { part, path }: Piece, site: SiteSetti
   return page.body;
 }
 
+type Content = Piece & { content: string | null };
+
+// The template a header or footer names, once the caller may read it among these pieces and the live pages.
+// A preview and a reader's page cannot tell who is asking, so naming one is where it is refused, in the same
+// words as for a path with nothing there.
+async function namedTemplate(app: PagesApp, live: SiteSettings, pieces: Content[], part: "header" | "footer", raw: string) {
+  if (raw.trim() === "") return "";
+  const path = normalizePath(raw);
+  if (!(await readableBy(app, viewOf(app, live, pieces).page)(path)))
+    throw new EndpointError(
+      400,
+      `No template is stored or drafted at ${path} to use as the ${part}. Save the template first, or in the same call.`,
+    );
+  return path;
+}
+
+const namesTemplate = (part: LayoutPart): part is "header" | "footer" => part === "header" || part === "footer";
+
 export async function saveDraftPieces(app: PagesApp, pieces: (Piece & { content: string })[]): Promise<void> {
   const site = await getSettings(app);
+  const drafted = pieces.some(({ part }) => namesTemplate(part)) ? [...(await readPieces(app, "draft")), ...pieces] : [];
   const rows = await Promise.all(
     pieces.map(async ({ part, path, content }) => {
       refuseLongText(nameOf({ part, path }), content);
       if (content.includes("\0")) throw new EndpointError(400, `${nameOf({ part, path })} must be text.`);
       const live = await liveContent(app, { part, path }, site);
       if (part === "asset" && live === null) textTypeFor(path);
-      const value = (part === "header" || part === "footer") && content.trim() !== "" ? normalizePath(content) : content;
+      const value = namesTemplate(part) ? await namedTemplate(app, site, drafted, part, content) : content;
       return { copy: "draft" as const, part, path, content: value, base: await digest(live) };
     }),
   );
@@ -155,7 +175,7 @@ export async function discardDraftPieces(app: PagesApp, piece: Piece | null): Pr
 }
 
 // The live layout with the draft's pieces in place, for a render.
-export function viewOf(app: PagesApp, live: SiteSettings, pieces: StoredPiece[]): LayoutView {
+export function viewOf(app: PagesApp, live: SiteSettings, pieces: Content[]): LayoutView {
   const site = { ...live };
   const templates = new Map<string, string>();
   for (const { part, path, content } of pieces) {
@@ -319,8 +339,11 @@ const sentence = (problem: Problem) =>
   `In ${nameOf(problem)}${problem.line === undefined ? "" : `, line ${problem.line}`}: ${problem.message}.`;
 
 export async function restoreLayout(app: PagesApp, overwrite: boolean): Promise<StoredPiece[]> {
-  if ((await readPieces(app, "previous")).length === 0)
+  const [pieces, site] = await Promise.all([readPieces(app, "previous"), getSettings(app)]);
+  if (pieces.length === 0)
     throw new EndpointError(400, "No layout has been published from a draft, so there is none to put back.");
+  // The path of a template named then may have been closed since.
+  for (const { part, content } of pieces) if (namesTemplate(part)) await namedTemplate(app, site, pieces, part, content ?? "");
   return swap(app, "previous", overwrite);
 }
 
