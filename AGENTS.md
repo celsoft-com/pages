@@ -160,9 +160,11 @@ schema, `invalidates: "all"` and the `site` access point.
   it is published ([layout/service.ts](src/layout/service.ts)). No page, asset row or setting ever holds one, so
   nothing built on those can show it; only the `/preview-layout` routes and the layout tools read the table.
   Everything about it takes `manage` on the site, as `set_site_info` does, because it holds the head, and each
-  template or file also takes `write` on its own path. The routes are gated at `manage` on the page's or file's
-  path, which only the owner is ever granted on a private one. Saving, editing and discarding set
-  `invalidates: []`: they change nothing a reader is served, and an editor saves as somebody types. A template's
+  template or file also takes `write` on its own path. So `get_layout_draft`, every reply that lists the draft, and
+  `discard_layout_draft` with no part cover only the pieces the caller may write, through `writablePieces` and
+  `inspectDraft`, and say nothing of the rest; a publish or restore that holds one is a 404 to them. The
+  routes are gated at `manage` on the page's or file's path, which only the owner is ever granted on a private one.
+  Saving, editing and discarding set `invalidates: []`: they change nothing a reader is served, and an editor saves as somebody types. A template's
   own page draft is a different thing: neither the preview nor a publish touches it, and `get_layout_draft` says
   when there is one. A new reader surface adds its question to `seenBy` in
   [layout.test.ts](src/endpoints/layout.test.ts).

@@ -16,7 +16,9 @@ into it together: a new header, the stylesheet that goes with it and the line in
 font. Readers keep getting the live layout.
 
 Only someone who may change the site's settings can see the draft or tell that there is one. To anybody
-else its address is the ordinary not-found page.
+else its address is the ordinary not-found page. If the draft changes a template or file on a private path,
+only someone who may change things there is told of that part or can throw it away, and only they can publish
+the draft while it holds it.
 
 The site's title and description are not part of it, and nor is a page's own words. To rework a page, use
 [a draft of the page](pages.md). A template is a page too, so it can have a page draft of its own. The two are

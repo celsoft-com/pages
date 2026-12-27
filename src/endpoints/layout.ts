@@ -8,10 +8,10 @@ import {
   pieceFor,
   publishLayout,
   readPiece,
-  readPieces,
   restoreLayout,
   saveDraftPieces,
   type StoredPiece,
+  writablePieces,
 } from "../layout/service";
 import { PREVIEW_ROOT } from "../layout/preview";
 import { sliceText } from "../pages/service";
@@ -61,7 +61,7 @@ const DRAFT = {
         updated_at: z.string(),
       }),
     )
-    .describe("Everything the draft changes. Empty when there is no draft."),
+    .describe("Everything the draft changes that you may write. Empty when there is none."),
   problems: z
     .array(
       z.object({
@@ -141,10 +141,10 @@ export const layoutEndpoints = {
         ...DRAFT,
         previous: z
           .array(z.object(PIECE))
-          .describe("The pieces the last publish replaced, which restore_layout puts back. Empty when there are none."),
+          .describe("The pieces the last publish replaced, which restore_layout puts back. Empty when there are none you may write."),
       }),
     },
-    async (_input, app) => ({ ...(await draft(app)), previous: (await readPieces(app, "previous")).map(shown) }),
+    async (_input, app) => ({ ...(await draft(app)), previous: (await writablePieces(app, "previous")).map(shown) }),
   ),
 
   read_layout_draft: endpoint(
@@ -302,6 +302,7 @@ export const layoutEndpoints = {
       path: "/api/v1/discard_layout_draft",
       description:
         "Throw away the layout draft, or one piece of it when part is given, and keep the live layout exactly as it is. " +
+        "A piece you may not write stays. " +
         LAYOUT,
       access,
       invalidates,

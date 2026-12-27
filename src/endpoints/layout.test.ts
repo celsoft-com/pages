@@ -343,6 +343,57 @@ describe("a private template, to a manager of the site who cannot open it", () =
     expect(JSON.stringify(named.problems)).not.toMatch(/hush/i);
   });
 
+  it("is in no list of the draft or of the layout before, and nothing says what is at its path", async () => {
+    const { manager } = await secret();
+    await call("save_layout_draft", {
+      theme: "none",
+      templates: [{ path: PLAN, content: "<nav>the new plan</nav>" }],
+      assets: [{ path: "/secret/plan.css", content: "b {}" }],
+    });
+    const mine = [{ part: "theme" }];
+    const seen = await manager("get_layout_draft");
+    expect(seen.pieces).toMatchObject(mine);
+    expect((await call("get_layout_draft")).pieces).toHaveLength(3);
+    for (const [name, input] of [
+      ["save_layout_draft", { theme: "none" }],
+      ["edit_layout_draft", { part: "head", find: "stylesheet", replace: "stylesheet" }],
+      ["discard_layout_draft", { part: "head" }],
+    ] as const)
+      expect(JSON.stringify(await manager(name, input))).not.toContain("secret");
+
+    // Live, the drafted template is now a markdown page, and then one never published.
+    await call("publish_page", { path: PLAN, content: "# Plan", format: "markdown", overwrite: true });
+    expect((await call("get_layout_draft")).problems).toMatchObject([{ path: PLAN, message: expect.stringContaining("markdown") }]);
+    expect(await manager("get_layout_draft")).toMatchObject({ pieces: mine, problems: [] });
+    await call("delete_page", { path: PLAN });
+    await call("publish_page", { path: PLAN, content: "x", format: "html", draft: true });
+    expect((await call("get_layout_draft")).problems).toMatchObject([{ path: PLAN, message: expect.stringContaining("never been published") }]);
+    expect(await manager("get_layout_draft")).toMatchObject({ pieces: mine, problems: [] });
+    expect(await refusal(manager("publish_layout_draft"))).toBe("404 not found");
+
+    await call("discard_draft", { path: PLAN });
+    await call("publish_layout_draft", { overwrite: true });
+    expect((await call("get_layout_draft")).previous).toHaveLength(3);
+    expect((await manager("get_layout_draft")).previous).toEqual(mine);
+  });
+
+  it("stays in the draft when they discard the whole of it, and goes when the owner does", async () => {
+    const { manager } = await secret();
+    await call("save_layout_draft", {
+      theme: "none",
+      templates: [{ path: PLAN, content: "new" }, { path: HEADER, content: "new" }],
+      assets: [{ path: "/secret/plan.css", content: "b {}" }],
+    });
+    expect(await manager("discard_layout_draft")).toMatchObject({ discarded: 2, pieces: [], problems: [] });
+    expect((await call("get_layout_draft")).pieces).toMatchObject([
+      { part: "asset", path: "/secret/plan.css" },
+      { part: "template", path: PLAN },
+    ]);
+    expect(await manager("discard_layout_draft")).toMatchObject({ discarded: 0 });
+    expect(await refusal(manager("publish_layout_draft"))).toMatch(/^400 There is no layout draft/);
+    expect(await call("discard_layout_draft")).toMatchObject({ discarded: 2, pieces: [] });
+  });
+
   it("does not come back with the layout before, once its path was closed", async () => {
     await site();
     await call("save_layout_draft", { header: "/new", templates: [{ path: "/new", content: "<nav>new nav</nav>" }] });

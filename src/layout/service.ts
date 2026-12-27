@@ -1,5 +1,5 @@
 import { EndpointError } from "@celsoft/platform";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, or, sql } from "drizzle-orm";
 import {
   assetKeyFor,
   assetText,
@@ -22,7 +22,7 @@ import {
   writePageFile,
 } from "../pages/service";
 import { type PagesApp, pointsFor } from "../pages-app";
-import { readableBy } from "../privacy";
+import { allowed, readableBy } from "../privacy";
 import { layoutPieces } from "../schema";
 import { getSettings, saveSettings } from "../settings";
 import type { LayoutPart, LayoutView, Page, SiteSettings } from "../types";
@@ -64,6 +64,13 @@ export async function readPieces(app: PagesApp, copy: Copy): Promise<StoredPiece
     .from(layoutPieces)
     .where(eq(layoutPieces.copy, copy))
     .orderBy(asc(part), asc(path));
+}
+
+// The pieces this caller may write, as pieceFor would let them name each one. A setting is the site's, which
+// every tool here is gated at. Whatever lists or discards pieces goes through this, so a private path's piece
+// is neither named to nor thrown away by an account that could not open it.
+export async function writablePieces(app: PagesApp, copy: Copy): Promise<StoredPiece[]> {
+  return allowed(app, await readPieces(app, copy), ({ path }) => path, "write");
 }
 
 // The piece a caller named, its path normalized as its kind is, once they may write what it would replace.
@@ -162,12 +169,14 @@ export async function editDraftPiece(app: PagesApp, piece: Piece, input: { find:
 }
 
 export async function discardDraftPieces(app: PagesApp, piece: Piece | null): Promise<number> {
+  const pieces = piece ? [piece] : await writablePieces(app, "draft");
+  if (pieces.length === 0) return 0;
   const gone = await app.db
     .delete(layoutPieces)
     .where(
       and(
         eq(layoutPieces.copy, "draft"),
-        ...(piece ? [eq(layoutPieces.part, piece.part), eq(layoutPieces.path, piece.path)] : []),
+        or(...pieces.map(({ part, path }) => and(eq(layoutPieces.part, part), eq(layoutPieces.path, path)))),
       ),
     )
     .returning({ part: layoutPieces.part });
@@ -214,9 +223,10 @@ export interface DraftPiece extends Piece {
   pageDraft: boolean;
 }
 
-// The draft beside what is live now, and everything that stops it being published.
+// The draft beside what is live now, and everything that stops it being published, as far as this caller may
+// write it.
 export async function inspectDraft(app: PagesApp): Promise<{ pieces: DraftPiece[]; problems: Problem[] }> {
-  const [stored, live] = await Promise.all([readPieces(app, "draft"), getSettings(app)]);
+  const [stored, live] = await Promise.all([writablePieces(app, "draft"), getSettings(app)]);
   const refused: Problem[] = [];
   const pieces = await Promise.all(
     stored.map(async ({ part, path, content, base, updatedAt }) => {
