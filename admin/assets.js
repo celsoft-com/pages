@@ -1,11 +1,14 @@
 import { call } from "../.platform/client";
+import { sendAhead } from "../drop-page/send.js";
 import { render } from "./main.js";
 import { confirmInPlace, el, field, flash, form, input, link, muted, panel, pill, submit, text } from "./ui.js";
 
 const size = (bytes) => (bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1048576).toFixed(1)} MB`);
 
-// Files go up through upload_asset and come back over plain HTTP at their url; nothing here reads
-// a file's bytes into the page.
+// The most that goes up in the call itself. The Worker holds such a body whole, so a larger file is sent ahead.
+const IN_THE_CALL = 10 * 1024 * 1024;
+
+// Files go up through upload_asset and come back over plain HTTP at their url.
 export async function assetsView() {
   const { assets } = await call("list_assets", {});
   const rows = assets.length
@@ -42,7 +45,8 @@ export async function assetsView() {
     ],
     submit("Upload", "", { className: "primary" }),
     async ({ file, path }) => {
-      const stored = await call("upload_asset", { file, ...(path.trim() ? { path: path.trim() } : {}) });
+      const sent = file.size > IN_THE_CALL ? { upload: (await sendAhead(file)).upload } : file;
+      const stored = await call("upload_asset", { file: sent, ...(path.trim() ? { path: path.trim() } : {}) });
       flash(`Uploaded to ${stored.url}.`);
       await render();
     },

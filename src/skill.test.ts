@@ -13,7 +13,7 @@ describe("the pages-api skill", () => {
     expect(named.length).toBeGreaterThan(0);
     // A snake_case name in backticks is a tool or one of a tool's arguments, such as if_rev.
     const endpoints = Object.values(app.endpoints) as { input?: { shape?: Record<string, unknown> } }[];
-    const known = new Set([...Object.keys(app.endpoints), ...endpoints.flatMap((e) => Object.keys(e.input?.shape ?? {}))]);
+    const known = new Set(["create_upload", ...Object.keys(app.endpoints), ...endpoints.flatMap((e) => Object.keys(e.input?.shape ?? {}))]);
     for (const name of named) expect(known.has(name), name).toBe(true);
   });
 

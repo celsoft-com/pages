@@ -2,6 +2,7 @@ import { EndpointError, page, route } from "@celsoft/platform";
 import { z } from "zod";
 import { assetResponse, findAsset } from "./assets/service";
 import { hiddenFiles } from "./hidden";
+import { dropPage } from "./drop-page";
 import { docsPage, referencePage } from "./docs/pages";
 import { favicon } from "./favicon";
 import { getCollection, manifest, MANIFEST_PATH, normalizeCollectionPath } from "./data/service";
@@ -209,4 +210,4 @@ const docs = page({
   },
 });
 
-export const servedPages = [home, pages, data, assets, previewAssets, preview, layoutPreview, icon, docs];
+export const servedPages = [home, pages, data, assets, previewAssets, preview, layoutPreview, icon, docs, dropPage];

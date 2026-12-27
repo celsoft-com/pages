@@ -57,6 +57,15 @@ export interface Asset {
   createdAt: number;
 }
 
+// A file somebody added on a drop page: the platform's upload holding it, and what the browser said of it.
+export interface DroppedFile {
+  upload: string;
+  name: string;
+  type: string;
+  bytes: number;
+  addedAt: string;
+}
+
 export type Item = { id: string } & Record<string, unknown>;
 
 export interface Collection {

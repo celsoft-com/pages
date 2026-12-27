@@ -1,6 +1,7 @@
 import { assetEndpoints } from "./assets";
 import { dataEndpoints } from "./data";
 import { directoryEndpoints } from "./directory";
+import { dropEndpoints } from "./drops";
 import { geoEndpoints } from "./geo";
 import { layoutEndpoints } from "./layout";
 import { pageEndpoints } from "./pages";
@@ -14,7 +15,7 @@ import { transferEndpoints } from "./transfer";
 export const ENDPOINT_GROUPS = {
   Pages: { ...pageEndpoints, ...directoryEndpoints },
   Data: dataEndpoints,
-  Assets: assetEndpoints,
+  Assets: { ...assetEndpoints, ...dropEndpoints },
   Transfers: transferEndpoints,
   Privacy: privacyEndpoints,
   Maps: geoEndpoints,
@@ -29,6 +30,7 @@ export const endpoints = {
   ...directoryEndpoints,
   ...dataEndpoints,
   ...assetEndpoints,
+  ...dropEndpoints,
   ...transferEndpoints,
   ...privacyEndpoints,
   ...geoEndpoints,

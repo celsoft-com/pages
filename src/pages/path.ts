@@ -65,7 +65,7 @@ export function normalizeAssetPath(input: string): string {
 
 // Paths the site serves as themselves rather than as a page: its own routes and the platform's.
 export const SERVED_AS_IS = [
-  "/assets", "/data", "/docs", "/p", "/preview", "/preview-assets", "/preview-layout", "/admin", "/api", "/login", "/signup", "/forgot", "/reset",
+  "/assets", "/data", "/docs", "/drop", "/p", "/preview", "/preview-assets", "/preview-layout", "/admin", "/api", "/login", "/signup", "/forgot", "/reset",
   "/consent", "/invites", "/tokens", "/mcp", "/.well-known", "/favicon.ico", "/robots.txt",
 ];
 

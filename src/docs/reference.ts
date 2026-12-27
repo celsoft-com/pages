@@ -33,10 +33,22 @@ interface Tool {
   operation: Operation;
 }
 
+const servedOver = (name: string, door: "api" | "mcp"): boolean => {
+  const { serve } = endpoints[name as keyof typeof endpoints] as { serve?: readonly string[] };
+  return (serve ?? ["api"]).includes(door);
+};
+
 let document: Promise<Map<string, Tool>> | undefined;
 
 async function tools(): Promise<Map<string, Tool>> {
-  document ??= openApiDocument(endpoints, { title: "pages" }).then((doc) => {
+  // The document holds only what the API serves, so a tool offered over MCP alone is drawn as if it were served there.
+  const drawn = Object.fromEntries(
+    Object.entries(endpoints).map(([name, endpoint]) => [
+      name,
+      servedOver(name, "api") ? endpoint : { ...endpoint, serve: ["api"] as const, method: "POST" as const, path: `/api/v1/${name}` as const },
+    ]),
+  );
+  document ??= openApiDocument(drawn as unknown as typeof endpoints, { title: "pages" }).then((doc) => {
     const found = new Map<string, Tool>();
     const paths = (doc.paths ?? {}) as Record<string, Record<string, Operation>>;
     for (const [path, methods] of Object.entries(paths))
@@ -75,7 +87,9 @@ function fieldsTable(rows: { name: string; schema: Schema; required: boolean }[]
   ].join("");
 }
 
-function objectRows(schema: Schema | undefined) {
+// A result that is one of several shapes lists the fields of each.
+function objectRows(schema: Schema | undefined): { name: string; schema: Schema; required: boolean }[] {
+  if (schema?.anyOf) return schema.anyOf.flatMap(objectRows);
   const required = new Set(schema?.required ?? []);
   return Object.entries(schema?.properties ?? {}).map(([name, field]) => ({ name, schema: field, required: required.has(name) }));
 }
@@ -95,10 +109,14 @@ function access(operation: Operation): string {
 function section(tool: Tool): string {
   const result = tool.operation.responses?.["200"]?.content?.["application/json"]?.schema;
   const level = access(tool.operation);
+  const doors = [
+    ...(servedOver(tool.name, "api") ? [`<code>${tool.method} ${escapeHtml(tool.path)}</code> over REST`] : []),
+    ...(servedOver(tool.name, "mcp") ? [`<code>${escapeHtml(tool.name)}</code> over MCP`] : []),
+  ];
   return [
     `<section class="tool" id="${tool.name}">`,
     `<h2><a href="#${tool.name}">${escapeHtml(tool.name)}</a><span class="pill ${level}">${escapeHtml(level)}</span></h2>`,
-    `<p class="endpoint"><code>${tool.method} ${escapeHtml(tool.path)}</code> over REST, and <code>${escapeHtml(tool.name)}</code> over MCP</p>`,
+    `<p class="endpoint">${doors.join(", and ")}${doors.length === 1 ? " only" : ""}</p>`,
     `<p>${escapeHtml(tool.operation.description ?? "")}</p>`,
     "<h3>Arguments</h3>",
     fieldsTable(argumentRows(tool.operation), true),

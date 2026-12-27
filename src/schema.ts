@@ -1,6 +1,6 @@
-import { id, timestamps } from "@celsoft/platform/schema";
-import { jsonb, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
-import type { Asset, CollectionSummary, LayoutPart, PageSummary } from "./types";
+import { id, timestamps, user } from "@celsoft/platform/schema";
+import { jsonb, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import type { Asset, CollectionSummary, DroppedFile, LayoutPart, PageSummary } from "./types";
 
 // The app's tables. After changing them, run `npx @celsoft/platform db generate` and commit drizzle/.
 
@@ -42,6 +42,20 @@ export const privateRedirects = pgTable("private_redirects", {
   from: text("from_address").primaryKey(),
   to: text("to_address").notNull(),
   path: text("path").notNull(),
+  ...timestamps(),
+});
+
+// A link a client gave its user to add files in their browser, and which uploads came of it; see drops.ts.
+export const drops = pgTable("drops", {
+  id: id(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  // Of the key its client reads the files back with.
+  keyHash: text("key_hash").notNull().unique(),
+  purpose: text("purpose").notNull(),
+  files: jsonb("files").$type<DroppedFile[]>().notNull().default([]),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   ...timestamps(),
 });
 
