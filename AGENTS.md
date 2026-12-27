@@ -53,6 +53,10 @@ docs module today. It then runs the `build` script, which typechecks and builds 
 on GitHub, on every push to main and every pull request, and only in `celsoft-com/pages`, since a
 site's own copy takes the file with each update.
 
+A site gets a landing once its tests have passed and made a release: the same workflow then makes the
+GitHub release `v<package.json version>-<run number>` at the tested commit, if it is still main's
+head, and an instance updates its sites only to the latest release.
+
 The platform features the app uses are in [platform.jsonc](platform.jsonc). Its `name`
 and `hostname` are ignored by the instance and stay only because the installed framework still
 requires them; drop them with the framework upgrade that makes them optional.

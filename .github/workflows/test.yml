@@ -1,5 +1,6 @@
-# The app's own tests, on every push to main and every pull request. A site's copy takes this file
-# with each update, so the job runs only in the original repo.
+# The app's own tests, on every push to main and every pull request, then a GitHub release of each
+# push to main that passes. A site's copy takes this file with each update, so the jobs run only in
+# the original repo.
 name: test
 
 on:
@@ -30,3 +31,27 @@ jobs:
       - run: mise run typecheck
       - run: mise run build
       - run: mise run test
+
+  # Installs nothing: no package's script may run beside a token that can write.
+  release:
+    needs: test
+    if: github.repository == 'celsoft-com/pages' && github.event_name == 'push'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Release this commit, if it is still main's head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice::Not releasing: main has moved on to $head, whose own run releases."
+            exit 0
+          fi
+          tag="v$(jq -r .version package.json)-$GITHUB_RUN_NUMBER"
+          # An instance updates its sites to the release GitHub calls latest.
+          gh release create "$tag" --target "$GITHUB_SHA" --latest --generate-notes
