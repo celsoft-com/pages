@@ -289,6 +289,9 @@ schema, `invalidates: "all"` and the `site` access point.
   A bundle verb is gated only at the bundle's own path, so `gather` in [transfer.ts](src/transfer.ts) takes just the
   sources the caller holds the verb's level on, and the rest stay put. Nothing in the reply says so: `rest_of_bundle`,
   `breaks`, `pages_to_update` and `privacy_changes` leave out what the caller could not open.
+  A reference crosses paths too: `set_collection_refs` needs `read` on each target, `put_item` names a target and
+  suggests its ids only to a caller who may read it, and `delete_item` counts the records a caller cannot open in
+  `orphaned_unseen` without naming where they are.
 - **Bytes leave by HTTP, and only text through a tool.** A tool result is text in the calling agent's context, so
   a binary asset never comes back that way: `/assets/<path>` is the only way to read one, and `list_assets` hands
   out the URLs. `get_asset` returns a text file, because a client with no HTTP of its own, such as a Claude

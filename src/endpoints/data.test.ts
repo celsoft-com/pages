@@ -1,4 +1,5 @@
 import { testApp } from "@celsoft/platform/testing";
+import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import app from "../worker";
 
@@ -260,6 +261,64 @@ describe("delete_item and reorder_items", () => {
     expect(await call("check_refs", { path: "/venues" })).toMatchObject({
       checked: 0,
       warning: expect.any(String),
+    });
+  });
+});
+
+describe("a reference across a private path the caller cannot open", () => {
+  type Call = (name: string, input: Record<string, unknown>) => Promise<any>;
+  let write: Call;
+
+  beforeEach(async () => {
+    await call("put_item", { path: "/pub", id: "one", fields: {} });
+    await call("put_item", { path: "/secret/people", id: "alice-secret", fields: {} });
+    await call("put_item", { path: "/secret/links", id: "link-secret", fields: { to: "one" } });
+    await call("set_collection_refs", { path: "/secret/links", refs: { to: "/pub" } });
+    await call("set_privacy", { path: "/secret", private: true });
+    // Someone who may write the site but was given nothing on a path the owner closed.
+    const writer = await t.signUp("writer@example.com");
+    await t.db.execute(sql`insert into access_grant (point_id, user_id, level) values ('site', ${writer.id}::uuid, 3)`);
+    write = (name, input) => t.as(writer).call(name, input) as Promise<any>;
+  });
+
+  it("is refused by set_collection_refs as naming the path is, and nothing is declared", async () => {
+    const refused = await refusal(write("set_collection_refs", { path: "/pub", refs: { who: "/secret/people" } }));
+    expect(refused).toBe(await refusal(write("get_item", { path: "/secret/people", id: "x" })));
+    expect(refused).toMatch(/^404 /);
+    expect(refused).not.toMatch(/secret/);
+    expect(await refusal(write("set_collection_refs", { path: "/pub", refs: { who: "/secret/none" } }))).toBe(refused);
+    expect((await call("check_refs", { path: "/pub" })).refs_declared).toEqual({});
+  });
+
+  it("still holds in put_item when the owner declared it, naming neither the path nor an id", async () => {
+    await call("set_collection_refs", { path: "/pub", refs: { who: "/secret/people" } });
+    for (const who of ["zzz", "alice-secre"]) {
+      const refused = await refusal(write("put_item", { path: "/pub", fields: { who } }));
+      expect(refused).toMatch(/^400 Field "who" value .* is not an id in the collection it references/);
+      expect(refused).not.toMatch(/\/secret|alice-secret/);
+    }
+    expect(await refusal(call("put_item", { path: "/pub", fields: { who: "zzz" } }))).toMatch(
+      /is not an id in \/secret\/people\. Ids there include: alice-secret/,
+    );
+  });
+
+  it("is counted and never named by delete_item", async () => {
+    await call("put_item", { path: "/open", id: "o", fields: { to: "one" } });
+    await call("set_collection_refs", { path: "/open", refs: { to: "/pub" } });
+    const refused = await refusal(write("delete_item", { path: "/pub", id: "one" }));
+    expect(refused).toMatch(/^400 .*would orphan 2 records .*: 1 in \/open via to, 1 in collections you cannot open\./);
+    expect(refused).not.toContain("secret");
+
+    const forced = await write("delete_item", { path: "/pub", id: "one", force: true });
+    expect(forced).toMatchObject({ orphaned: [{ path: "/open", field: "to", count: 1, ids: ["o"] }], orphaned_unseen: 1 });
+    expect(JSON.stringify(forced)).not.toContain("secret");
+  });
+
+  it("is named in full to the owner", async () => {
+    expect(await refusal(call("delete_item", { path: "/pub", id: "one" }))).toMatch(/: 1 in \/secret\/links via to\./);
+    expect(await call("delete_item", { path: "/pub", id: "one", force: true })).toMatchObject({
+      orphaned: [{ path: "/secret/links", ids: ["link-secret"] }],
+      orphaned_unseen: 0,
     });
   });
 });

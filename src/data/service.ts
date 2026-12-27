@@ -2,8 +2,8 @@ import { EndpointError } from "@celsoft/platform";
 import { similarity } from "./match";
 import { normalizePath } from "../pages/path";
 import { asc, eq } from "drizzle-orm";
-import type { PagesApp } from "../pages-app";
-import { publicOnly } from "../privacy";
+import { type PagesApp, pointsFor } from "../pages-app";
+import { allowed, publicOnly } from "../privacy";
 import { collectionSummaries } from "../schema";
 import { collectionFile } from "../store";
 import type { Collection, CollectionSummary, Item } from "../types";
@@ -223,13 +223,13 @@ export async function deleteItem(
   id: string,
   ifRev?: number,
   force = false,
-): Promise<{ deleted: boolean; orphaned: Referrer[] }> {
+): Promise<{ deleted: boolean; orphaned: Referrer[]; unseen: number }> {
   const normalized = normalizeCollectionPath(path);
   const collection = await getCollection(app, normalized);
-  if (!collection) return { deleted: false, orphaned: [] };
+  if (!collection) return { deleted: false, orphaned: [], unseen: 0 };
 
   const remaining = collection.items.filter((i) => i.id !== id);
-  if (remaining.length === collection.items.length) return { deleted: false, orphaned: [] };
+  if (remaining.length === collection.items.length) return { deleted: false, orphaned: [], unseen: 0 };
 
   const current = revOf(collection, id);
   if (ifRev !== undefined && ifRev !== current)
@@ -239,18 +239,23 @@ export async function deleteItem(
         `rev ${current}. Read it again with get_item before deleting it.`,
     );
 
-  const orphaned = await referrers(app, normalized, id);
-  const total = orphaned.reduce((sum, entry) => sum + entry.count, 0);
+  const all = await referrers(app, normalized, id);
+  const orphaned = await allowed(app, all, (entry) => entry.path);
+  const countOf = (entries: Referrer[]) => entries.reduce((sum, entry) => sum + entry.count, 0);
+  const total = countOf(all);
+  const unseen = total - countOf(orphaned);
+  const where = orphaned.map((e) => `${e.count} in ${e.path} via ${e.field}`);
+  if (unseen > 0) where.push(`${unseen} in collections you cannot open`);
   if (total > 0 && !force)
     throw new EndpointError(
       400,
       `Deleting "${id}" from ${normalized} would orphan ${total} record${total === 1 ? "" : "s"} that reference it: ` +
-        `${orphaned.map((e) => `${e.count} in ${e.path} via ${e.field}`).join(", ")}. ` +
+        `${where.join(", ")}. ` +
         `Repoint them first, or pass force: true to delete anyway.`,
     );
 
   await saveCollection(app, normalized, remaining);
-  return { deleted: true, orphaned };
+  return { deleted: true, orphaned, unseen };
 }
 
 export async function reorderItems(app: PagesApp, path: string, ids: string[], ifRev?: number): Promise<Item[]> {
@@ -296,6 +301,7 @@ export async function setRefs(
       );
     cleaned[field] = normalizeCollectionPath(target);
   }
+  for (const target of new Set(Object.values(cleaned))) await app.access.require(pointsFor(target), "read");
 
   await writeCollectionFile(app, { ...collection, refs: cleaned, updatedAt: Date.now() });
 
@@ -335,9 +341,12 @@ export async function validateRefs(app: PagesApp, path: string, fields: Record<s
     const ids = await idsIn(app, target);
     if (typeof value === "string" && ids.has(value)) continue;
 
+    // The owner may have declared a target this caller cannot open. It still holds, and is not named.
+    const known = (await allowed(app, [target], (path) => path)).length > 0;
     throw new EndpointError(
       400,
-      `Field "${field}" value ${JSON.stringify(value)} is not an id in ${target}. ${suggest(value, ids)}`,
+      `Field "${field}" value ${JSON.stringify(value)} is not an id in ` +
+        (known ? `${target}. ${suggest(value, ids)}` : "the collection it references, which you cannot open."),
     );
   }
 }

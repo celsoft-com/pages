@@ -404,13 +404,16 @@ export const dataEndpoints = {
         orphaned: z
           .array(REFERRER)
           .describe("Records left pointing at nothing, which only happens when force was passed. Empty otherwise."),
+        orphaned_unseen: z
+          .number()
+          .describe("How many more were left that way in collections you cannot open, which are not named"),
       }),
     },
     async ({ path: raw, id, if_rev, force }, app) => {
       const path = requirePath(raw);
-      const { deleted, orphaned } = await deleteItem(app, path, id, if_rev, force === true);
+      const { deleted, orphaned, unseen } = await deleteItem(app, path, id, if_rev, force === true);
       if (!deleted) throw new EndpointError(400, `No item ${id} in ${path}`);
-      return { deleted: id, path, orphaned };
+      return { deleted: id, path, orphaned, orphaned_unseen: unseen };
     },
   ),
 
@@ -618,7 +621,8 @@ export const dataEndpoints = {
         "Use this whenever records carry a value that must line up with something else: a category, a section, a status, an owner. " +
         "Without it, a typo in such a field is silent at every level. The record stores, the JSON stays valid, the page renders, and the record simply stops appearing wherever that value is used to select it. " +
         "Nobody finds out until someone goes looking for something they know should be there. " +
-        "Declare the constraint when you create the collection, before the records exist, because the cost of adopting it later is auditing everything already written.",
+        "Declare the constraint when you create the collection, before the records exist, because the cost of adopting it later is auditing everything already written. " +
+        "You must be able to read every collection you reference.",
       access: { point: atCollection, level: "write" },
       input: z.object({
         path: z.string().describe("Collection being constrained, for example /trip/items"),

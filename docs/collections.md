@@ -68,6 +68,11 @@ Declare the constraint when the collection is new, before there are records to a
 written earlier, an audit finds the damage, and it reports how much it actually checked: a
 collection with nothing declared comes back saying nothing was checked, not that everything is fine.
 
+You can only reference a collection you can open. Where the owner has pointed a field at a
+[private](privacy.md) one, the check still holds for everyone who writes, but a refusal does not name
+that collection or its ids to someone who cannot open it. Deleting an item that private records point
+at says how many, not where.
+
 ## It is public
 
 The served JSON needs no sign-in: anyone who guesses the path can read it, exactly like a page.
