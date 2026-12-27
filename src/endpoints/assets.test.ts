@@ -49,10 +49,10 @@ describe("upload_asset", () => {
     const client = t.as(owner);
     const { result: listed } = (await client.mcp("tools/list")) as any;
     const tool = listed.tools.find((x: { name: string }) => x.name === "upload_asset");
-    expect(tool.inputSchema.properties.file).toMatchObject({
-      type: "object",
-      properties: { name: { type: "string" }, type: { type: "string" }, base64: { type: "string" } },
-    });
+    expect(tool.inputSchema.properties.file.anyOf).toMatchObject([
+      { type: "object", properties: { name: { type: "string" }, type: { type: "string" }, base64: { type: "string" } } },
+      { type: "object", properties: { upload: { type: "string" } } },
+    ]);
 
     const reply = (await client.mcp("tools/call", {
       name: "upload_asset",
