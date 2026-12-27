@@ -171,6 +171,13 @@ describe("/favicon.ico", () => {
     expect(response.headers.get("content-type")).toBe("image/svg+xml");
     expect(await response.text()).toBe("favicon.svg");
   });
+
+  it("is never a script, so it cannot be a service worker over the whole site", async () => {
+    const file = new File(["self.onfetch = () => {}"], "favicon.ico", { type: "text/javascript" });
+    await call("upload_asset", { file, path: "/root/favicon.ico" });
+    const { headers } = await t.fetch("/favicon.ico");
+    expect([headers.get("content-type"), headers.get("x-content-type-options")]).toEqual(["image/x-icon", "nosniff"]);
+  });
 });
 
 describe("frontend files", () => {

@@ -42,7 +42,8 @@ const headers = (origin: string) => ({
     "frame-ancestors 'none'",
   ].join("; "),
   "cross-origin-opener-policy": "same-origin",
-  "referrer-policy": "same-origin",
+  // Also keeps the link out of navigation.entries() for a page opened after it in the same tab.
+  "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
   "x-frame-options": "DENY",
 });

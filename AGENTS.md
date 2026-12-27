@@ -90,7 +90,9 @@ schema, `invalidates: "all"` and the `site` access point.
   normalized. `normalizePath` is for pages and collections; `normalizeAssetPath` is for assets and exists because
   the page rules would eat a filename: they strip `.html`/`.md` and pop a trailing `index`, so an asset at
   `/docs/index.html` would become `/docs` and `/notes.md` would become `/notes`. Never point an asset at
-  `normalizePath`.
+  `normalizePath`. Both run until the path stops changing, so a normalized path normalizes to itself: the gate and
+  the lookup behind it may each normalize, and `/trip.md.md` or `/%2574rip` must be one place to both.
+  [encoded-paths.test.ts](src/endpoints/encoded-paths.test.ts) holds that for every door.
 - **Every stored read goes through `hydrate`.** A file written before a field existed still has to come back
   carrying it. Adding a field to `Collection` means defaulting it in `hydrate` ([service.ts](src/data/service.ts))
   and nowhere else; pages have the same rule in `hydratePage` ([service.ts](src/pages/service.ts)), which is
@@ -230,6 +232,8 @@ schema, `invalidates: "all"` and the `site` access point.
   [favicon-default.ts](src/favicon-default.ts) is served. The well-known URL is what carries it: a stored HTML page
   is verbatim and can be given no `link` tag. Never add a settings field for this, and never wrap a page to inject
   an icon.
+  Its type comes from its name, never from the upload: it is the one uploaded file served at the top of the
+  site, where a script could register a service worker over every page.
 - **A path is gated by the nearest private path at or above it.** The site has one control point, `site`, where
   the owner manages and everyone reads. A private path is the only path with a point of its own, `path:<path>`,
   and `pointsFor` in [pages-app.ts](src/pages-app.ts) names a path's point, the point of every folder above it
