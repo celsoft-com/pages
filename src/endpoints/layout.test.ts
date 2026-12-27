@@ -165,7 +165,11 @@ describe("the preview", () => {
     });
     const headersOf = async (name: string) => {
       const { headers } = await t.as(owner).fetch(`/preview-layout/assets/root/${name}`);
-      expect([headers.get("cache-control"), headers.get("x-content-type-options")]).toEqual(["no-store", "nosniff"]);
+      expect(["cache-control", "x-content-type-options", "service-worker-allowed"].map((header) => headers.get(header))).toEqual([
+        "no-store",
+        "nosniff",
+        "https://none.invalid/",
+      ]);
       return ["content-type", "content-disposition", "content-security-policy"].map((header) => headers.get(header));
     };
     const LOCKED = "sandbox; default-src 'none'";

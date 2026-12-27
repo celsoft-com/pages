@@ -74,14 +74,17 @@ A refused call is an HTTP status and a message saying what was wrong.
 | 403 | A `read` token asked for something other than a read. |
 | 404 | Nothing at that path, or a path you may not reach: the two look the same. |
 | 409 | A revision conflict: the `if_rev` you passed is stale. Re-read and reapply. |
-| 413 | An upload larger than the ceiling, or any other call over 1 MB. Refused unread. |
+| 413 | An upload larger than the ceiling, or a call over the size it may be, below. Refused unread. |
 | 429 | Too many requests from one caller. `retry-after` says when to try again. |
 
 409 exists so a service retrying on a schedule can tell a stale revision from a dead token without
 reading the sentence.
 
-A REST call that sends no file is at most 1 MB, a page's whole content included. A page near that size usually
-holds pictures or data written into it: store those as [files](assets.md) and link to them.
+### How much a call can send
+
+Writing a page or a record, or saving a layout draft, takes up to 10 MB in one call. Any other call that
+sends no file takes up to 1 MB. The limits are the same over MCP and REST. A page over 1 MB usually holds
+pictures or data written into it: store those as [files](assets.md) and link to them, and it loads faster too.
 
 ## Bytes
 

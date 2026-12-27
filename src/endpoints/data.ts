@@ -16,7 +16,7 @@ import {
 import { collectionEntries } from "../inventory";
 import { allowed, refsSeen } from "../privacy";
 import type { Item } from "../types";
-import { atPath, BUNDLES, CONTENT_IS_DATA, dataUrl, REFS_SEEN, requirePath as requireAnyPath, site } from "./shared";
+import { atPath, BUNDLES, CONTENT_IS_DATA, dataUrl, MAX_CONTENT, REFS_SEEN, requirePath as requireAnyPath, site } from "./shared";
 
 const SERVING =
   "How it is served: take the collection path, prefix /data and add .json. Collection /a/b is served at /data/a/b.json, " +
@@ -333,6 +333,7 @@ export const dataEndpoints = {
       serve: ["api", "mcp"],
       method: "POST",
       path: "/api/v1/put_item",
+      maxBody: MAX_CONTENT,
       description:
         "Write one item without rewriting the collection. By default the given fields are merged into the existing item and everything else is left alone; pass merge false to replace it outright. Creates the collection when it does not exist. Omit id to append a new item with a generated id. " +
         "Updating an item needs the if_rev you read from get_item, list_items or search_items, so a write from a stale read is refused rather than clobbering a newer one; pass overwrite true only when you mean to discard whatever is there. " +

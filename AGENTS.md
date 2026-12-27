@@ -311,13 +311,15 @@ schema, `invalidates: "all"` and the `site` access point.
   never build an upload route by hand or take base64 in a JSON field, and never name an endpoint `create_upload`.
 - **An uploaded file never runs with the site's session.** Its type is whatever its uploader said, and a script in
   one opened on the session's origin acts as whoever reads it. `app.files.response` shows only a short list of
-  safe types and downloads the rest, sandboxed and never sniffed, and [headers.ts](src/assets/headers.ts) loosens
-  that for what pages do with files: HTML opens for a frame with `sandbox allow-scripts`, an origin of its own,
-  and never `allow-same-origin`; a script carries no policy, which would cut off a worker it starts. No file may be
-  a service worker, refused by a header since a kept copy is served without running the route. Every stored file
-  leaves through `assetResponse` in [service.ts](src/assets/service.ts); never answer with stored bytes any other
-  way. A drafted layout file is text in the database, so its preview sends the same headers itself (`LOCKED`).
-  HTML pages are still served as written on the site's own origin.
+  safe types and downloads the rest, sandboxed, never sniffed and never a service worker, with no policy on a
+  script, since that would cut off a worker it starts. [headers.ts](src/assets/headers.ts) loosens that once: HTML
+  opens, for a page to frame, with `sandbox allow-scripts`, an origin of its own, and never `allow-same-origin`.
+  Every stored file leaves through `assetResponse` in [service.ts](src/assets/service.ts); never answer with stored
+  bytes any other way. A drafted layout file is text in the database, so its preview builds the same headers
+  itself (`draftHeaders`). HTML pages are still served as written on the site's own origin.
+- **A tool that takes a whole page, record or layout names its size.** The platform refuses a call over 1 MB, over
+  the API and MCP alike, unless its endpoint sets `maxBody`; those use `MAX_CONTENT` in
+  [shared.ts](src/endpoints/shared.ts). A new tool taking whole content sets it too, or a large page cannot be saved.
 - **The drop page only takes files, and only its maker's.** When a client can't send a file itself,
   `create_drop_link` makes a link ([drops.ts](src/drops.ts)) that opens for that user alone, for a day. The page
   ([drop-page/](drop-page)) sends through the platform's uploads and records which arrived, and the client reads

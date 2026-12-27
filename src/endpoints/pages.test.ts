@@ -20,6 +20,25 @@ async function refusal(call: Promise<unknown>): Promise<string | null> {
 
 const call = (name: string, input: Record<string, unknown>) => t.as(owner).call(name, input) as Promise<any>;
 
+it("takes whole pages, records and layouts over 1 MB, from the API and from an MCP client", async () => {
+  const long = "x".repeat(1.5 * 1024 * 1024);
+  const viaMcp = async (name: string, args: Record<string, unknown>) => {
+    const { result, error } = (await t.as(owner).mcp("tools/call", { name, arguments: args })) as any;
+    if (error || result.isError) throw new Error(`${name}: ${error?.message ?? result.content[0].text}`);
+  };
+  for (const [door, run] of [["api", call], ["mcp", viaMcp]] as const) {
+    const path = `/${door}`;
+    await run("publish_page", { path, content: `<html>one ${long}`, format: "html" });
+    await run("update_page", { path, content: `<html>two ${long}` });
+    await run("edit_page", { path, find: "two ", replace: `three ${long}` });
+    expect((await (await t.fetch(`/p${path}`)).text()).length).toBe(`<html>three ${long}${long}`.length);
+    await run("put_item", { path: `/items/${door}`, fields: { text: long } });
+    // Each piece of a layout is at most 256 KB, and one call may bring many.
+    const assets = Array.from({ length: 6 }, (_, i) => ({ path: `/root/${door}${i}.css`, content: long.slice(0, 250 * 1024) }));
+    await run("save_layout_draft", { assets });
+  }
+});
+
 describe("publish_page", () => {
   it("stores the page and derives its title and format", async () => {
     const page = await call("publish_page", { path: "/About", content: "# About us\n\nHello." });

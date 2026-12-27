@@ -23,7 +23,7 @@ import { type PagesApp, pointsFor } from "../pages-app";
 import { allowed } from "../privacy";
 import { runTransfer } from "../transfer";
 import type { Page } from "../types";
-import { atPath, BUNDLES, CONTENT_IS_DATA, HIDDEN_FILES, previewUrlFor, requirePath, site, urlFor } from "./shared";
+import { atPath, BUNDLES, CONTENT_IS_DATA, HIDDEN_FILES, MAX_CONTENT, previewUrlFor, requirePath, site, urlFor } from "./shared";
 
 const PATH = z.string().describe("Page path, for example /about");
 const FORMAT = z.enum(["markdown", "html"]);
@@ -208,6 +208,7 @@ export const pageEndpoints = {
       serve: ["api", "mcp"],
       method: "POST",
       path: "/api/v1/edit_page",
+      maxBody: MAX_CONTENT,
       description:
         "Replace an exact string in a published page and leave every other byte of it alone. Read the part you are " +
         "changing with get_page first, passing find or offset and limit, and copy the snippet from what it returns. " +
@@ -261,6 +262,7 @@ export const pageEndpoints = {
       serve: ["api", "mcp"],
       method: "POST",
       path: "/api/v1/publish_page",
+      maxBody: MAX_CONTENT,
       description:
         "Create a page at a path, live at once. Markdown is rendered into the site theme; HTML is served exactly as written. Fails if the path is taken unless overwrite is true. " +
         "Pass draft true to store it unpublished instead: only whoever may write it can see it, at preview_url, and to " +
@@ -332,6 +334,7 @@ export const pageEndpoints = {
       serve: ["api", "mcp"],
       method: "POST",
       path: "/api/v1/update_page",
+      maxBody: MAX_CONTENT,
       description:
         "Replace the content of an existing page, or change its title or meta without sending the body at all. " +
         "Pass draft true to write the working copy instead: readers keep seeing the live page, whoever may write it sees the " +

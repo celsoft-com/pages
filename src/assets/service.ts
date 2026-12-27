@@ -7,7 +7,7 @@ import { assets } from "../schema";
 import { size, sizeOver } from "../size";
 import { assetFile, encodeKey, newAssetFile } from "../store";
 import type { Asset } from "../types";
-import { fileHeaders } from "./headers";
+import { fileHeaders, serveAs } from "./headers";
 
 function extensionFor(filename: string, contentType: string): string {
   const dot = filename.lastIndexOf(".");
@@ -205,7 +205,7 @@ async function assetBody(app: PagesApp, asset: Asset): Promise<ReadableStream | 
 async function served(app: PagesApp, asset: Asset, type?: string): Promise<Response> {
   const response = await app.files.response(assetFile(asset));
   if (response.status === 404) return response;
-  if (type) response.headers.set("content-type", type);
+  if (type) serveAs(response.headers, type);
   fileHeaders(response.headers, asset.filename);
   return response;
 }

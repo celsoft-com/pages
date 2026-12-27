@@ -7,6 +7,10 @@ import { previewAssetPath } from "../preview-files";
 
 export const site = () => SITE_POINT;
 
+// The most a call may send that takes a whole page, record or layout; the platform allows any other 1 MB. A page
+// with its pictures written into it passes that, and all of it is held in memory at once, so this is no higher.
+export const MAX_CONTENT = 10 * 1024 * 1024;
+
 // A tool naming one path is gated where that path is, so a private path refuses what it would refuse a reader.
 export const atPath =
   (normalize: (input: string) => string = normalizePath) =>

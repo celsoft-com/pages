@@ -16,7 +16,7 @@ import {
 import { PREVIEW_ROOT } from "../layout/preview";
 import { sliceText } from "../pages/service";
 import type { PagesApp } from "../pages-app";
-import { CONTENT_IS_DATA, site, urlFor } from "./shared";
+import { CONTENT_IS_DATA, MAX_CONTENT, site, urlFor } from "./shared";
 
 const LAYOUT =
   "The layout is what wraps the site's pages: the four settings head, header, footer and theme, the stored templates, " +
@@ -186,6 +186,7 @@ export const layoutEndpoints = {
       serve: ["api", "mcp"],
       method: "POST",
       path: "/api/v1/save_layout_draft",
+      maxBody: MAX_CONTENT,
       description:
         "Change the site's layout out of sight: write any of its settings, templates and text files into the layout " +
         "draft, starting one if there is none. Readers keep the live layout until publish_layout_draft. What is passed " +
