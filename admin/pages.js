@@ -64,6 +64,14 @@ export async function pagesView() {
       await render();
     });
 
+  // Filled in once every page has been read, which the list itself doesn't wait for.
+  const marks = new Map(pages.map((p) => [p.path, el("span")]));
+  call("list_stopped", {})
+    .then((held) => {
+      for (const { path } of held.pages) marks.get(path)?.append(" ", pill("needs full access", true));
+    })
+    .catch((error) => flash(error.message, "error"));
+
   // The home page is the page at /root, or the generated contents while there is none; either way it
   // is the row a visitor reaches at /, so it leads the table.
   const homeRow = home
@@ -71,7 +79,7 @@ export async function pagesView() {
         "tr",
         {},
         el("td", {}, link(home.title, to("/page", { path: ROOT })), text("div", "/ · your home page, stored at /root", { className: "small muted mono" })),
-        el("td", {}, pill(home.format), draftPill(home)),
+        el("td", {}, pill(home.format), draftPill(home), marks.get(ROOT)),
         el("td", {}, accessCell(ROOT, privates)),
         el("td", { className: "actions" }, link("View", "/", { className: "button", target: "_blank" }), " ", remove(ROOT, "Delete the home page and list every page at / again")),
       )
@@ -90,7 +98,7 @@ export async function pagesView() {
           "tr",
           {},
           el("td", {}, link(p.title, to("/page", { path: p.path })), text("div", p.path, { className: "small muted mono" })),
-          el("td", {}, pill(p.format), " ", draftPill(p)),
+          el("td", {}, pill(p.format), " ", draftPill(p), marks.get(p.path)),
           el("td", {}, accessCell(p.path, privates)),
           el("td", { className: "actions" }, p.published ? link("View", p.url, { className: "button", target: "_blank" }) : previewLink(p.path, "Preview"), " ", remove(p.path, `Delete ${p.path} for good${p.published ? "" : ", with the files only it hides"}`, p.published)),
         ),
@@ -259,6 +267,39 @@ async function accessPanel(path) {
   return node;
 }
 
+// What the page's scripts may do. Only this screen changes it: no tool and no API token can.
+function scriptsPanel(path, page) {
+  if (page.format === "markdown" && !page.full_access && !page.stopped) return null;
+  const set = async (allowed) => {
+    await call("set_full_access", { path, full_access: allowed });
+    flash(allowed ? `${path} has full access.` : `${path} no longer has full access.`);
+    await render();
+  };
+  if (page.full_access)
+    return panel(
+      text("h2", "Scripts"),
+      el("div", { className: "row" }, pill("Full access", true), button("Remove full access", attempt(() => set(false)))),
+      muted("Scripts on this page can do anything its reader can, you included, and so can anyone who may edit it."),
+    );
+  return panel(
+    text("h2", "Scripts"),
+    el(
+      "div",
+      { className: "row" },
+      pill(page.format === "html" ? "Sandboxed" : "Held back"),
+      confirmInPlace(
+        "Allow full access",
+        "Let this page's scripts do anything its reader can, you included",
+        () => set(true),
+        "Keep it as it is",
+      ),
+    ),
+    page.stopped
+      ? [muted("This page needs full access for:"), el("ul", {}, ...page.stopped.map((what) => text("li", what)))]
+      : muted("Its scripts run without the reader's sign-in, saved data or private files."),
+  );
+}
+
 export async function pageView(params) {
   const path = params.get("path");
   if (!path) return newPageView();
@@ -344,6 +385,7 @@ export async function pageView(params) {
     el("p", { className: "muted" }, text("span", path, { className: "mono" }), ` · ${live.format}`),
     draftBar,
     panel(editor),
+    scriptsPanel(path, working),
     await accessPanel(path),
   );
 }

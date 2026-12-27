@@ -7,6 +7,8 @@ import { countWords, getPage, listPages } from "../pages/service";
 import type { PagesApp } from "../pages-app";
 import { visibleFrom } from "../privacy";
 import type { LayoutView, Page, PageSummary } from "../types";
+import { FENCE } from "./markdown";
+import type { LayoutScripts } from "./policy";
 import { escapeHtml } from "./theme";
 
 // The page a template renders for, or null for chrome rendered around something that is not one.
@@ -126,7 +128,7 @@ function limitDepth(liquid: Liquid): void {
 // waiting too, so each template is read from storage and parsed once per render: Liquid checks a file
 // exists before reading it, and a row rendered in a loop would otherwise be read again on every pass.
 // A template this response may not show reads as one that is missing, as a collection does.
-export function engine(app: PagesApp, scope: string | null, view?: LayoutView): Liquid {
+export function engine(app: PagesApp, scope: string | null, view?: LayoutView, scripts?: LayoutScripts): Liquid {
   const read = new Map<string, Promise<Page | null>>();
   const named = (file: string): Promise<Page | null> => {
     const path = normalizePath(file);
@@ -144,7 +146,7 @@ export function engine(app: PagesApp, scope: string | null, view?: LayoutView): 
     fs: {
       exists: async (file) => (await named(file)) !== null,
       existsSync: () => false,
-      readFile: async (file) => (await named(file))?.body ?? "",
+      readFile: async (file) => marked((await named(file))?.body ?? "", scripts),
       readFileSync: () => "",
       resolve: (_dir, file) => file,
       contains: async () => true,
@@ -171,12 +173,16 @@ export interface TemplateContext {
   site: { title: string; description: string };
   // The layout draft, when this render is a preview of it, whose templates stand in for the live ones.
   view?: LayoutView;
+  // Lets the scripts these templates write run. Only for the header and footer, never for a page's own fences.
+  scripts?: LayoutScripts;
 }
+
+const marked = (source: string, scripts?: LayoutScripts) => scripts?.mark(source) ?? source;
 
 // Throws where renderTemplate shows the error. A file is named in what is thrown.
 export async function renderStrict(source: string, context: TemplateContext, file?: string): Promise<string> {
-  const liquid = engine(context.app, context.input.scope, context.view);
-  return liquid.render(liquid.parse(source, file), {
+  const liquid = engine(context.app, context.input.scope, context.view, context.scripts);
+  return liquid.render(liquid.parse(marked(source, context.scripts), file), {
     page: context.input.page ? pageValue(context.input.page) : null,
     site: new SiteDrop(context.app, context.input.scope, context.site.title, context.site.description),
     collections: new CollectionsDrop(context.app, context.input.scope),
@@ -194,8 +200,6 @@ export async function renderTemplate(source: string, context: TemplateContext, f
   }
 }
 
-const FENCE = /^```pages[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*$/gm;
-
 // A fence renders to HTML before markdown runs, and markdown must not see that HTML: a rendered list
 // indented or broken across lines would be read as a code block or a paragraph. Each fence becomes a
 // comment marked leaves alone, and the output is put back once marked is done.
@@ -205,12 +209,12 @@ export async function expandFences(
   render: (source: string) => string,
 ): Promise<string> {
   const outputs: string[] = [];
-  const marked = markdown.replace(FENCE, (_whole, source: string) => {
+  const held = markdown.replace(FENCE, (_whole, source: string) => {
     outputs.push(source);
     return `<!--pages-fence-${outputs.length - 1}-->`;
   });
   const rendered = await Promise.all(outputs.map((source) => renderTemplate(source, context)));
-  return render(marked).replace(/<!--pages-fence-(\d+)-->/g, (_whole, index: string) => rendered[Number(index)]);
+  return render(held).replace(/<!--pages-fence-(\d+)-->/g, (_whole, index: string) => rendered[Number(index)]);
 }
 
 export function templateInput(page: Page | null, scope: string | null = null): TemplateScope {

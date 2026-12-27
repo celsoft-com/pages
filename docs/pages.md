@@ -37,11 +37,30 @@ needs no script for it. The common languages are covered: TypeScript, JavaScript
 TOML, Python, shell, HTML, CSS, Markdown, diff, SQL, C, Rust, Go, XML, INI and Dockerfile. The
 colours are CSS variables such as `--shiki-token-keyword`, which the built-in theme sets for light
 and dark and a site with its own stylesheet sets for itself. A block in any other language is left
-exactly as written, which is how a diagram or a script meant for the page itself still arrives
-intact.
+exactly as written, which is how a diagram meant for the page itself still arrives intact.
 
 Which one you get is detected from the content unless you say. Ask Claude for "a plain page" and you
 will get markdown; ask for something designed and you will get HTML.
+
+## What a page's scripts can do
+
+A script on your site could act as whoever is reading, you included. So a new page's scripts are held back until
+you allow them:
+
+- **An HTML page** runs in a sandbox. Its scripts work, and it can load your public files and data and anything
+  else on the web. It can't use the reader's sign-in, save anything in the browser, such as `localStorage`, start
+  a worker, or load files and data that are private or belong to a page not published yet.
+- **A markdown page** looks and works as you would expect, private pictures included. A script or a form in its own
+  text does nothing. Scripts in the site's head, header and footer run as always, apart from one that a template
+  prints from a record, or that writes more scripts into the page.
+
+When a page needs more, Claude tells you what won't work, and the admin's list marks the page **needs full access**.
+To allow it, open the page in the admin and choose **Allow full access** under Scripts. Only you can, signed in:
+Claude can't, and neither can an API token. Allow it only for a page whose every editor you trust, since whatever
+they put in it runs as its reader.
+
+A page keeps full access when it is edited or moved. A copy starts without it. Every page that was on your site
+before this existed has full access already, so it works as it did. You can remove it on the same screen.
 
 ## The address
 

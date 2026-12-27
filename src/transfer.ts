@@ -55,6 +55,8 @@ export interface Resource {
   published?: boolean;
   // A never-published page landed on a live one, which stayed up and took it as its working copy.
   ontoLive?: true;
+  // A copy of a page with full access, which starts without it.
+  heldBack?: true;
   items?: number;
   rev?: number;
   refs?: Record<string, string>;
@@ -360,10 +362,13 @@ export async function applyTransfer(
           ...page,
           path: target,
           servedBefore: page.published ? undefined : arrivesServing(states, transfer.scope, page, target, now),
+          // The owner allowed the page, not every copy of it.
+          fullAccess: move ? page.fullAccess : (prior?.fullAccess ?? false),
           createdAt: move ? page.createdAt : (prior?.createdAt ?? now),
           updatedAt: now,
         };
     const resource = mark(transfer, "page", page.path, prior !== null);
+    if (resource && !ontoLive && page.fullAccess && !next.fullAccess) resource.heldBack = true;
     if (resource && ontoLive) resource.ontoLive = true;
     writes.push({
       run: () => writePageFile(app, next),

@@ -197,6 +197,7 @@ export function viewOf(app: PagesApp, live: SiteSettings, pieces: Content[]): La
         meta: {},
         published: true,
         draft: null,
+        fullAccess: false,
         createdAt: now,
         updatedAt: now,
       };

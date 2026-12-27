@@ -162,6 +162,12 @@ async function transferResult(
       `What was already published at ${ontoLive.join(", ")} stays live. The never-published page that arrived is ` +
         "its working copy now, replacing any draft it had; publish_draft makes it live.",
     );
+  const heldBack = transfer.resources.filter((r) => r.heldBack).map((r) => r.to);
+  if (heldBack.length > 0)
+    notes.push(
+      `The scripts of ${heldBack.join(", ")} are held back, though those of the page copied are not. If the copy does ` +
+        "not work, the owner can turn on Full access for it in the admin, on that page's own screen. No tool can.",
+    );
   if (rest.length > 0) notes.push("Everything in rest_of_bundle stayed exactly where it was.");
   if (privacy.some((change) => change.now === "public"))
     notes.push(

@@ -15,6 +15,9 @@ export interface Page {
   // On a page never published: files under it uploaded before this time stay served, because live pages sat
   // under it as its draft began. Absent, it hides every file it is the nearest page to.
   servedBefore?: number;
+  // Whether its scripts run as the site itself, reaching the reader's sign-in, storage and private files. Only
+  // the owner sets it, in the admin; without it they are held back as render/policy.ts says.
+  fullAccess: boolean;
   createdAt: number;
   updatedAt: number;
 }

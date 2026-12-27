@@ -201,6 +201,10 @@ async function main() {
 
   for (const path of current.private)
     if (!content.private.includes(path)) notes.push(`${path} is private on the target and not in the source; left alone`);
+  // A site from before pages were held back has no such list, and nothing on it to report.
+  const { pages: held } = dry ? { pages: [] } : await target.read("list_stopped").catch(() => ({ pages: [] }));
+  for (const { path, stopped } of held)
+    notes.push(`${path} needs full access for: ${stopped.join("; ")}. Allow it on the page's own screen in the admin.`);
   if (content.private.length) notes.push("share links never migrate, only their hashes are kept; mint new ones with share_path");
 
   console.log(actions.length ? actions.map((line) => `${dry ? "would " : ""}${line}`).join("\n") : "nothing to write: the target already matches");

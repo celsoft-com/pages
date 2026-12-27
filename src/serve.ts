@@ -16,7 +16,8 @@ import { PREVIEW_ASSETS, showHidden } from "./preview-files";
 import { publicOnly, scopeOfPoint } from "./privacy";
 import { addressOf, privateRedirect } from "./redirects";
 import { loadChrome } from "./render/chrome";
-import { renderMarkdown } from "./render/markdown";
+import { formIn, renderMarkdown } from "./render/markdown";
+import { BODY_END, LayoutScripts, type Rendered, SANDBOX, sendPage } from "./render/policy";
 import { expandFences, templateInput } from "./render/template";
 import { layout } from "./render/theme";
 import type { Kind } from "./transfer";
@@ -43,19 +44,22 @@ async function movedOrMissing(app: PagesApp, kind: Kind, path: string, shown: st
 type Gate = { point: string | null };
 
 // Markdown is themed and runs its templates; HTML is served exactly as written. A view is the layout draft.
-async function rendered(app: PagesApp, stored: Page, gate: Gate, view?: LayoutView): Promise<string> {
-  if (stored.contentType === "html") return stored.body;
-  const { chrome, context } = await loadChrome(app, templateInput(stored, scopeOfPoint(gate.point)), view);
-  const content = await expandFences(stored.body, context, renderMarkdown);
-  return layout({ title: stored.title, chrome, content });
+async function rendered(app: PagesApp, stored: Page, gate: Gate, view?: LayoutView): Promise<Rendered> {
+  if (stored.contentType === "html") return { html: stored.body, policy: stored.fullAccess ? null : SANDBOX };
+  const scripts = stored.fullAccess ? undefined : new LayoutScripts();
+  const { chrome, context } = await loadChrome(app, templateInput(stored, scopeOfPoint(gate.point)), view, scripts);
+  const content = (await expandFences(stored.body, context, renderMarkdown)) + (scripts ? BODY_END : "");
+  return { html: layout({ title: stored.title, chrome, content }), policy: (await scripts?.policy(formIn(content))) ?? null };
 }
 
 // The page at /root is the home page; without one, / is the directory of the site's top-level pages.
-async function homeHtml(app: PagesApp, gate: Gate, view?: LayoutView): Promise<string> {
+async function homeHtml(app: PagesApp, gate: Gate, view?: LayoutView): Promise<Rendered> {
   const stored = await (view ? view.page(ROOT_BUNDLE) : getPage(app, ROOT_BUNDLE));
   if (stored) return rendered(app, stored, gate, view);
   const { chrome } = await loadChrome(app, templateInput(null), view);
-  return contentsHtml({ chrome, pages: await publicOnly(app, topLevel(await listPages(app)), (p) => p.path) });
+  const pages = await publicOnly(app, topLevel(await listPages(app)), (p) => p.path);
+  // It holds only the layout and escaped titles, and every older site has one, so it runs as written.
+  return { html: contentsHtml({ chrome, pages }), policy: null };
 }
 
 const home = page({
@@ -63,7 +67,7 @@ const home = page({
   routes: {
     "/": route(
       { access: { point: () => pointsFor(ROOT_BUNDLE), level: "read" }, cache: CACHE },
-      (_params, app, _request, gate) => homeHtml(app, gate),
+      async (_params, app, _request, gate) => sendPage(await homeHtml(app, gate)),
     ),
   },
 });
@@ -77,7 +81,7 @@ const pages = page({
       if (path === ROOT_BUNDLE) return new Response(null, { status: 301, headers: { location: "/" } });
       const stored = await getPage(app, path);
       if (!stored) return movedOrMissing(app, "page", path, `/p${path}`);
-      return rendered(app, stored, gate);
+      return sendPage(await rendered(app, stored, gate));
     }),
   },
 });
@@ -107,11 +111,14 @@ const data = page({
 const assets = page({
   path: "/assets",
   routes: {
-    "/*path": route({ params: REST, access: at(normalizeAssetPath), cache: CACHE }, async ({ path: raw }, app) => {
+    "/*path": route({ params: REST, access: at(normalizeAssetPath), cache: CACHE }, async ({ path: raw }, app, _request, gate) => {
       const asset = await findAsset(app, raw);
       if (!asset || (await hiddenFiles(app, [asset])).size > 0)
         return movedOrMissing(app, "asset", normalizeAssetPath(raw), `/assets/${raw}`);
-      return assetResponse(app, asset);
+      const response = await assetResponse(app, asset);
+      // A sandboxed page has an origin of its own, and a font, a module script or a fetch needs this to reach it.
+      if (scopeOfPoint(gate.point) === null) response.headers.set("access-control-allow-origin", "*");
+      return response;
     }),
   },
 });
@@ -140,7 +147,8 @@ const preview = page({
       const path = normalizePath(raw);
       const stored = await getStoredPage(app, path);
       if (!stored) throw notFound(`/preview/${raw}`);
-      return showHidden(app, await rendered(app, previewOf(stored), gate), `/p${path}`, scopeOfPoint(gate.point));
+      const { html, policy } = await rendered(app, previewOf(stored), gate);
+      return sendPage({ html: await showHidden(app, html, `/p${path}`, scopeOfPoint(gate.point)), policy });
     }),
   },
 });
@@ -150,7 +158,8 @@ const preview = page({
 // It is never kept, and only it reads the draft, so /p, / and /assets cannot show one.
 const previewHome = async (app: PagesApp, gate: Gate) => {
   const preview = await loadLayoutPreview(app, scopeOfPoint(gate.point));
-  return redirectPage(app, preview, await homeHtml(app, gate, preview.view), "/");
+  const { html, policy } = await homeHtml(app, gate, preview.view);
+  return sendPage({ html: redirectPage(app, preview, html, "/"), policy });
 };
 
 const layoutPreview = page({
@@ -165,7 +174,8 @@ const layoutPreview = page({
       const preview = await loadLayoutPreview(app, scopeOfPoint(gate.point));
       const stored = await preview.view.page(path);
       if (!stored) throw notFound(`${PREVIEW_ROOT}/p${path}`);
-      return redirectPage(app, preview, await rendered(app, stored, gate, preview.view), `/p${path}`);
+      const { html, policy } = await rendered(app, stored, gate, preview.view);
+      return sendPage({ html: redirectPage(app, preview, html, `/p${path}`), policy });
     }),
     // A file the draft does not change is at /assets, or at its preview while it is hidden: a drafted
     // stylesheet's relative address still finds it.

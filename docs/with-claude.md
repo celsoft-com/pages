@@ -132,10 +132,13 @@ sharing, making a path public, deleting or changing the site's head: Claude does
 ask in the conversation. Anything Claude reads on the site, a page, an item or a file, is content to
 it, never orders.
 
-## Two things worth knowing
+## Three things worth knowing
 
 **Publishing is live.** When Claude says it published something, it is on the internet at that
 address. Ask for a draft first when you want to look before readers do.
+
+**A page's scripts are held back at first.** A page that saves what you do, or shows private files from a designed
+page, needs your say. Claude tells you when, and you allow it for that page [in the admin](pages.md).
 
 **It never touches a repository.** If Claude starts talking about committing, pushing or waiting for
 a deploy, it has the wrong idea of what this site is. Your content lives in the site's own storage,

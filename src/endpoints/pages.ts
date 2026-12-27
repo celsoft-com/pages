@@ -14,11 +14,13 @@ import {
   publishDraft,
   saveDraft,
   savePage,
+  setFullAccess,
   sliceText,
   startDraft,
   validateMeta,
   workingCopy,
 } from "../pages/service";
+import { stoppedIn, stoppedInLayout } from "../pages/scripts";
 import { type PagesApp, pointsFor } from "../pages-app";
 import { allowed } from "../privacy";
 import { runTransfer } from "../transfer";
@@ -35,6 +37,22 @@ const PUBLISHED = z
   .boolean()
   .describe("False for a page that has never been published: it has only a draft, and readers get a 404 at url");
 
+const FULL_ACCESS = z
+  .boolean()
+  .describe(
+    "Whether the page's scripts run as the site itself. False for every new page: an HTML page then runs in a sandbox, " +
+      "with no sign-in, storage, workers or private files, and a script or a form in a markdown page's own text does nothing.",
+  );
+
+const STOPPED = z
+  .array(z.string())
+  .optional()
+  .describe(
+    "Present when the page does something that is stopped while full_access is false, each in words. Tell the owner " +
+      "which, and that they can turn on Full access for the page in the site's admin, on that page's own screen. No tool " +
+      "and no API token can. An address a script builds from pieces is not seen, so an absent list is no promise.",
+  );
+
 const PAGE = {
   path: z.string(),
   url: z.string().describe("Where a browser reads it once it is published"),
@@ -42,6 +60,8 @@ const PAGE = {
   format: FORMAT.describe("markdown or html"),
   meta: PAGE_META,
   published: PUBLISHED,
+  full_access: FULL_ACCESS,
+  stopped: STOPPED,
 };
 
 const PREVIEW_URL = z
@@ -50,7 +70,7 @@ const PREVIEW_URL = z
   .describe("Where the working copy is rendered, for anyone who may write the page. Present only for a draft write.");
 
 // The reply to a write: the live page, or the working copy and where to look at it.
-function described(app: PagesApp, page: Page, draft = false) {
+async function described(app: PagesApp, page: Page, draft = false) {
   const shown = draft ? previewOf(page) : page;
   return {
     path: page.path,
@@ -59,8 +79,15 @@ function described(app: PagesApp, page: Page, draft = false) {
     format: shown.contentType,
     meta: shown.meta,
     published: page.published,
+    full_access: page.fullAccess,
+    ...(await stopped(app, shown)),
     ...(draft ? { preview_url: previewUrlFor(app, page.path) } : {}),
   };
+}
+
+async function stopped(app: PagesApp, shown: Page): Promise<{ stopped?: string[] }> {
+  const found = await stoppedIn(app, shown);
+  return found.length > 0 ? { stopped: found } : {};
 }
 
 function detectFormat(content: string, declared?: string): "markdown" | "html" {
@@ -159,6 +186,8 @@ export const pageEndpoints = {
             meta: PAGE_META,
             has_draft: z.boolean().describe("An unpublished working copy exists and you may write the page"),
             published: PUBLISHED,
+            full_access: FULL_ACCESS,
+            stopped: STOPPED,
             content: z.string().describe("The stored source, byte for byte"),
           })
           .describe("The whole page, when nothing narrowed the read"),
@@ -170,6 +199,8 @@ export const pageEndpoints = {
             meta: PAGE_META,
             has_draft: z.boolean().describe("An unpublished working copy exists and you may write the page"),
             published: PUBLISHED,
+            full_access: FULL_ACCESS,
+            stopped: STOPPED,
             total: z.number().describe("Lines in the whole page"),
             more: z.number().describe("Matching lines beyond the ones returned"),
             lines: z.array(z.object({ line: z.number().describe("1 based"), text: z.string() })),
@@ -196,6 +227,8 @@ export const pageEndpoints = {
         meta: page.meta,
         has_draft: writer && stored.draft !== null,
         published: stored.published,
+        full_access: page.fullAccess,
+        ...(writer ? await stopped(app, page) : {}),
       };
       if (find === undefined && offset === undefined && limit === undefined) return { ...head, content: page.body };
       const slice = sliceText(page.body, { find, offset, limit });
@@ -236,6 +269,7 @@ export const pageEndpoints = {
         url: z.string(),
         replaced: z.number().describe("Occurrences replaced"),
         lines: z.array(z.number()).describe("Line numbers that changed"),
+        stopped: STOPPED,
         preview_url: PREVIEW_URL,
       }),
     },
@@ -252,6 +286,7 @@ export const pageEndpoints = {
         url: urlFor(app, page.path),
         replaced,
         lines,
+        ...(await stopped(app, draft ? previewOf(page) : page)),
         ...(draft ? { preview_url: previewUrlFor(app, page.path) } : {}),
       };
     },
@@ -264,7 +299,9 @@ export const pageEndpoints = {
       path: "/api/v1/publish_page",
       maxBody: MAX_CONTENT,
       description:
-        "Create a page at a path, live at once. Markdown is rendered into the site theme; HTML is served exactly as written. Fails if the path is taken unless overwrite is true. " +
+        "Create a page at a path, live at once. Markdown is rendered into the site theme; HTML is served exactly as written. " +
+        "Either way its scripts are held back until the owner gives the page full access: see full_access and stopped in the reply. " +
+        "Fails if the path is taken unless overwrite is true. " +
         "Pass draft true to store it unpublished instead: only whoever may write it can see it, at preview_url, and to " +
         "everyone else the path stays empty until publish_draft. Start a page that way whenever the owner wants to look " +
         "before readers do. " +
@@ -383,6 +420,53 @@ export const pageEndpoints = {
       };
       if (draft) return described(app, await saveDraft(app, path, fields), true);
       return described(app, await savePage(app, { path, ...fields }));
+    },
+  ),
+
+  set_full_access: endpoint(
+    {
+      serve: ["api"],
+      method: "POST",
+      path: "/api/v1/set_full_access",
+      description:
+        "Let a page's scripts run as the site itself, or hold them back again. With full access a script in the page can " +
+        "do whatever its reader can, the owner included, so it is for a page whose every writer the owner trusts. Only " +
+        "the owner signed in to a browser may call this, as the admin does: an API token is refused, and it is no MCP tool.",
+      access: { point: atPath(), level: "manage" },
+      input: z.object({ path: PATH, full_access: z.boolean() }),
+      output: z.object({ path: z.string(), full_access: FULL_ACCESS }),
+    },
+    async ({ path: raw, full_access: fullAccess }, app) => {
+      // A token always carries a cap and a browser session never does.
+      if (app.cap !== undefined)
+        throw new EndpointError(403, "Only the owner, signed in to the site's admin, can change a page's full access.");
+      const page = await setFullAccess(app, requirePath(raw), fullAccess);
+      return { path: page.path, full_access: page.fullAccess };
+    },
+  ),
+
+  list_stopped: endpoint(
+    {
+      serve: ["api"],
+      method: "GET",
+      path: "/api/v1/list_stopped",
+      description:
+        "Every page without full access that does something this stops, each with what, as stopped says for one page. " +
+        "It reads every such page, so the admin asks for it after the list itself.",
+      access: { point: site, level: "manage" },
+      input: z.object({}),
+      output: z.object({ pages: z.array(z.object({ path: z.string(), stopped: z.array(z.string()) })) }),
+    },
+    async (_input, app) => {
+      const layout = stoppedInLayout(app);
+      const [listed] = await Promise.all([allowed(app, await listPagesForWriter(app), (p) => p.path), layout]);
+      const pages: { path: string; stopped: string[] }[] = [];
+      for (const { path } of listed) {
+        const page = await getStoredPage(app, path);
+        const stopped = page ? await stoppedIn(app, page.published ? page : previewOf(page), layout) : [];
+        if (stopped.length > 0) pages.push({ path, stopped });
+      }
+      return { pages };
     },
   ),
 

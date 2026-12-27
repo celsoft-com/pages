@@ -25,7 +25,14 @@ export function neverPublished(path: string): string {
 // through here, so a new field is defaulted once.
 function hydratePage(stored: Page | null): Page | null {
   return stored
-    ? { ...stored, meta: stored.meta ?? {}, draft: stored.draft ?? null, published: stored.published ?? true }
+    ? {
+        ...stored,
+        meta: stored.meta ?? {},
+        draft: stored.draft ?? null,
+        published: stored.published ?? true,
+        // A page from before this field runs as it did then. Any write keeps the answer.
+        fullAccess: stored.fullAccess ?? true,
+      }
     : null;
 }
 
@@ -160,11 +167,20 @@ export async function savePage(
     // A direct write to the live page leaves a working copy alone: it is somebody's unpublished work.
     // A page never published is its working copy, so publishing over it replaces that.
     draft: existing?.published ? existing.draft : null,
+    fullAccess: existing?.fullAccess ?? false,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
   await writePageFile(app, page);
   return page;
+}
+
+export async function setFullAccess(app: PagesApp, path: string, fullAccess: boolean): Promise<Page> {
+  const page = await getStoredPage(app, path);
+  if (!page) throw new EndpointError(400, noPageAt(path));
+  const next: Page = { ...page, fullAccess };
+  await writePageFile(app, next);
+  return next;
 }
 
 export async function deletePage(app: PagesApp, path: string): Promise<boolean> {
@@ -326,6 +342,7 @@ export async function startDraft(
       meta: {},
       published: false,
       servedBefore: servedBeforeAt(await pageStates(app), path, now),
+      fullAccess: false,
       createdAt: now,
       updatedAt: now,
     }),

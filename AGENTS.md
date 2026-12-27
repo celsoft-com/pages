@@ -309,14 +309,36 @@ schema, `invalidates: "all"` and the `site` access point.
   platform's `create_upload`, and the size checked by the platform before the handler runs, so all arrive as a
   `File`. It checks the gate on every path before it stores anything. Never add a tool that returns binary bytes,
   never build an upload route by hand or take base64 in a JSON field, and never name an endpoint `create_upload`.
-- **An uploaded file never runs with the site's session.** Its type is whatever its uploader said, and a script in
-  one opened on the session's origin acts as whoever reads it. `app.files.response` shows only a short list of
-  safe types and downloads the rest, sandboxed, never sniffed and never a service worker, with no policy on a
-  script, since that would cut off a worker it starts. [headers.ts](src/assets/headers.ts) loosens that once: HTML
-  opens, for a page to frame, with `sandbox allow-scripts`, an origin of its own, and never `allow-same-origin`.
-  Every stored file leaves through `assetResponse` in [service.ts](src/assets/service.ts); never answer with stored
-  bytes any other way. A drafted layout file is text in the database, so its preview builds the same headers
-  itself (`draftHeaders`). HTML pages are still served as written on the site's own origin.
+- **A change is judged on someone else's older site that only presses Update.** Its owner reads no notes and runs
+  no steps, and it holds things no site you know has. Everything already on it keeps working as it did, marked by
+  the update itself: a missing field means "from before", never a list of paths, a guess from what a page holds or
+  a step to follow. What only new things need is said where the owner sees it: Claude's reply and the admin.
+  Before a security header or a framework upgrade lands, ask what each kind of file, page and layout did the day
+  before, and try it in a browser.
+- **A new file that can run a script is cut off from the site.** Its type is whatever its uploader said, and a script
+  in one opened on the session's origin acts as whoever reads it. [headers.ts](src/assets/headers.ts) decides from
+  what `app.files.response` sends: a new HTML, SVG or XML file opens with the CSP `sandbox` pages get, never with
+  `allow-same-origin`; every other file opens as the browser likes, never sniffed; a type that can't be read for
+  certain downloads, locked. A script or stylesheet uploaded with no real type is sent as what its name says, since
+  `nosniff` would refuse it. `isolated` on `Asset` is absent on a file from before, which is served with none of
+  this, and a new version of a file keeps what it had. Every stored file leaves through `assetResponse` in
+  [service.ts](src/assets/service.ts); never answer with stored bytes any other way. A drafted layout file is text
+  in the database, so its preview builds the same headers itself (`draftHeaders`). A public file is sent with
+  `access-control-allow-origin: *`, which a sandboxed page needs for a font, a module script or a fetch, and a
+  private one never is.
+- **A new page's scripts don't run as its reader unless the owner says so.** `fullAccess` on `Page` is the owner's
+  switch, false on every new page and true on one stored before the field existed, and
+  [policy.ts](src/render/policy.ts) is what its absence means. An HTML page is sent with a CSP `sandbox`. A Markdown
+  page is not, because a sandboxed page sends no session for its own private images or a draft's: instead
+  `LayoutScripts` lets through what the head, header and footer write in their source, scripts by a nonce and
+  `onclick` code by its hash, and nothing they or a fence print, so never mark finished HTML. `BODY_END` closes a
+  tag the body left open, which would otherwise take the footer's nonce, and a body holding a form gets
+  `form-action 'none'`, since the API takes a form post. Every stored page leaves through `rendered` and
+  `sendPage` in [serve.ts](src/serve.ts), previews included; the built-in home list, only layout and escaped titles,
+  has no policy. `set_full_access` is not an MCP tool and refuses any
+  caller with a cap, so no client can give itself the switch; keep it that way. Edits and moves keep the field,
+  and a copy starts without it. [scripts.ts](src/pages/scripts.ts) says what a page, a file or the layout does that
+  is stopped. A page with full access still acts as its reader, whoever last edited it.
 - **A tool that takes a whole page, record or layout names its size.** The platform refuses a call over 1 MB, over
   the API and MCP alike, unless its endpoint sets `maxBody`; those use `MAX_CONTENT` in
   [shared.ts](src/endpoints/shared.ts). A new tool taking whole content sets it too, or a large page cannot be saved.

@@ -5,6 +5,7 @@ import { getPage } from "../pages/service";
 import { readableBy } from "../privacy";
 import { getSettings } from "../settings";
 import type { LayoutView, SiteSettings } from "../types";
+import type { LayoutScripts } from "./policy";
 import { renderTemplate, type TemplateContext } from "./template";
 
 // The settings and the two stored templates they name, rendered for the page they will wrap. A
@@ -28,16 +29,19 @@ async function template(app: PagesApp, path: string, context: TemplateContext): 
   return drafted ? renderTemplate(drafted.body, context, path) : "";
 }
 
+// The head, header and footer alone have their scripts let through: the context answered is for the page's own fences.
 export async function loadChrome(
   app: PagesApp,
   input: TemplateContext["input"],
   view?: LayoutView,
+  scripts?: LayoutScripts,
 ): Promise<{ chrome: Chrome; context: TemplateContext }> {
-  const site = view?.site ?? (await getSettings(app));
+  const settings = view?.site ?? (await getSettings(app));
+  const site = scripts ? { ...settings, head: scripts.mark(settings.head) } : settings;
   const context = { app, input, site: { title: site.title, description: site.description }, view };
   const [header, footer] = await Promise.all([
-    template(app, site.header, context),
-    template(app, site.footer, context),
+    template(app, site.header, { ...context, scripts }),
+    template(app, site.footer, { ...context, scripts }),
   ]);
   return { chrome: { site, header, footer }, context };
 }

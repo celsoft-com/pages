@@ -1,6 +1,8 @@
 import { endpoint, EndpointError, upload } from "@celsoft/platform";
 import { z } from "zod";
-import { assetText, assetUrlFor, findAsset, listAssets, MAX_FILE, putAssets } from "../assets/service";
+import { isDocument } from "../assets/headers";
+import { assetText, assetUrlFor, findAsset, listAssets, MAX_FILE, MAX_TEXT, putAssets } from "../assets/service";
+import { stoppedInText } from "../pages/scripts";
 import { hiddenFiles, withoutHidden } from "../hidden";
 import { normalizeAssetPath } from "../pages/path";
 import { sliceText } from "../pages/service";
@@ -19,6 +21,13 @@ const STORED = z.object({
   filename: z.string(),
   content_type: z.string(),
   bytes: z.number(),
+  stopped: z
+    .array(z.string())
+    .optional()
+    .describe(
+      "Present when an HTML, SVG or XML file does something that is stopped where it is opened or framed, each in " +
+        "words. Tell the owner, and publish it with publish_page instead if it needs that.",
+    ),
 });
 
 const endingOf = (name: string) => /\.[^./]+$/.exec(name.toLowerCase())?.[0] ?? "";
@@ -160,11 +169,11 @@ export const assetEndpoints = {
         "page's. A file under a page never published is hidden with it until it is published, except in /root, which " +
         "holds the whole site's files. An image uploaded to /root/favicon.ico, .svg, .png, .webp or .jpg becomes the " +
         "site icon, served at /favicon.ico. " +
-        "OPENED ON ITS OWN: a photo, a video, audio, plain text or JSON shows in the browser, and any other file, such as " +
-        "SVG, XML or PDF, downloads, in a frame too. A page still uses an SVG in an img tag, a stylesheet, a script or a " +
-        "worker. An HTML file opens, so a page can show it in an iframe, but cut off from the site: it has no sign-in, " +
-        "cookies or storage, and the two reach each other only with postMessage. HTML that is a page of the site goes " +
-        "through publish_page. " +
+        "OPENED ON ITS OWN: every file opens in the browser if it can show it, in a frame too. A new HTML, SVG or XML " +
+        "file is cut off from the site when it is opened or framed: it has no sign-in, cookies or storage, and it and the " +
+        "page reach each other only with postMessage. An img tag shows an SVG as ever. stopped in the reply names what " +
+        "a file does that this stops; publish that one with publish_page instead, where the owner can allow it. A new " +
+        "version of a file from before files were cut off works as that one did. " +
         BUNDLES,
       // One point is checked here, and every path in the handler, before anything is stored.
       access: {
@@ -218,13 +227,21 @@ export const assetEndpoints = {
         })),
       );
       const hidden = await hiddenFiles(app, stored);
-      const results = stored.map((asset) => ({
+      const stopped = await Promise.all(
+        stored.map(async (asset, i) => {
+          if (!asset.isolated || !isDocument(asset.contentType) || asset.size > MAX_TEXT) return {};
+          const found = stoppedInText(await sent[i].file.text());
+          return found.length > 0 ? { stopped: found } : {};
+        }),
+      );
+      const results = stored.map((asset, i) => ({
         url: `${app.env.APP_URL}${assetUrlFor(asset)}`,
         ...previewOfHidden(app, asset, hidden),
         path: asset.path ?? null,
         filename: asset.filename,
         content_type: asset.contentType,
         bytes: asset.size,
+        ...stopped[i],
       }));
       return file ? results[0] : { files: results };
     },

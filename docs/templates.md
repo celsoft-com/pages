@@ -79,3 +79,6 @@ changing a template, or change it in a [layout draft](layout.md), which names th
 can't be published while anything in it is broken. A loop that runs too long is stopped rather than left to hang the site.
 
 HTML pages are served exactly as written and never run a template.
+
+A script in a header or footer runs on every markdown page. One that a fence puts in a page's own text is
+[held back](pages.md) with the rest of that text.
