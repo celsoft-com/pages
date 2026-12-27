@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { testApp } from "@celsoft/platform/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { SANDBOX } from "./render/policy";
 import { assets } from "./schema";
 import { assetFile } from "./store";
 import { withoutNonce } from "./test/platform";
@@ -170,25 +171,32 @@ describe("/assets", () => {
     expect(answers[1]).toEqual(answers[0]);
     return answers[0];
   };
-  const LOCKED = "sandbox; default-src 'none'";
-
-  it("downloads SVG, XML and PDF under the file's own name, sandboxed, and shows a photo", async () => {
-    expect(await headersOf("Logo.svg", "image/svg+xml")).toEqual(["attachment; filename*=UTF-8''Logo.svg", LOCKED]);
-    expect(await headersOf("Feed.xml", "application/xml")).toEqual(["attachment; filename*=UTF-8''Feed.xml", LOCKED]);
-    expect(await headersOf("Page.xhtml", "application/xhtml+xml")).toEqual(["attachment; filename*=UTF-8''Page.xhtml", LOCKED]);
-    expect(await headersOf("It's (1).pdf", "application/pdf")).toEqual(["attachment; filename*=UTF-8''It%27s%20%281%29.pdf", LOCKED]);
-    expect(await headersOf("Photo.png", "image/png")).toEqual(["inline; filename*=UTF-8''Photo.png", LOCKED]);
+  it("opens a file under its own name, and a photo or a PDF with no policy", async () => {
+    expect(await headersOf("It's (1).pdf", "application/pdf")).toEqual(["inline; filename*=UTF-8''It%27s%20%281%29.pdf", null]);
+    expect(await headersOf("Photo.png", "image/png")).toEqual(["inline; filename*=UTF-8''Photo.png", null]);
   });
 
-  it("shows HTML, for a page to frame, in an origin of its own that holds no session", async () => {
-    const shown = ["inline; filename*=UTF-8''Clip.html", "sandbox allow-scripts"];
-    expect(await headersOf("Clip.html", "text/html")).toEqual(shown);
-    expect(await headersOf("Clip.html", "Text/HTML; charset=utf-8")).toEqual(shown);
+  it("opens one that can run a script, for a page to frame, in an origin of its own that holds no session", async () => {
+    for (const [name, type] of [
+      ["Clip.html", "text/html"],
+      ["Clip.html", "Text/HTML; charset=utf-8"],
+      ["Logo.svg", "image/svg+xml"],
+      ["Feed.xml", "application/xml"],
+      ["Page.xhtml", "application/xhtml+xml"],
+    ])
+      expect(await headersOf(name, type)).toEqual([`inline; filename*=UTF-8''${name}`, SANDBOX]);
+    expect(SANDBOX).toMatch(/^sandbox /);
+    expect(SANDBOX).not.toContain("allow-same-origin");
   });
 
-  it("sends a script with no policy, which would stop a worker it starts, and still downloads it", async () => {
+  it("downloads one whose type can't be read for certain, locked", async () => {
+    for (const type of ["text/html,x", "text", "text/html x"])
+      expect(await headersOf("Odd.bin", type)).toEqual(["attachment; filename*=UTF-8''Odd.bin", "sandbox; default-src 'none'"]);
+  });
+
+  it("sends a script with no policy, which would stop a worker it starts", async () => {
     for (const type of ["text/javascript", "application/javascript; charset=utf-8", "application/x-javascript"])
-      expect(await headersOf("Worker.js", type)).toEqual(["attachment; filename*=UTF-8''Worker.js", null]);
+      expect(await headersOf("Worker.js", type)).toEqual(["inline; filename*=UTF-8''Worker.js", null]);
   });
 });
 

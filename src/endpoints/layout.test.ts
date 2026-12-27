@@ -2,6 +2,7 @@ import { testApp } from "@celsoft/platform/testing";
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as service from "../assets/service";
+import { SANDBOX } from "../render/policy";
 import { tokenFor, withoutNonce } from "../test/platform";
 import app from "../worker";
 
@@ -73,7 +74,9 @@ async function readToken() {
 describe("the preview", () => {
   it("shows a drafted template, stylesheet and head on a real page, and the live page shows none", async () => {
     await site();
-    const live = [await read("/p/about"), await read("/p/raw"), await read("/"), await read("/assets/root/site.css")];
+    const readAll = async () =>
+      (await Promise.all(["/p/about", "/p/raw", "/", "/assets/root/site.css"].map(read))).map(withoutNonce);
+    const live = await readAll();
     const saved = await change();
     expect(saved.preview_url).toMatch(/\/preview-layout$/);
     expect(saved.problems).toEqual([]);
@@ -94,9 +97,9 @@ describe("the preview", () => {
     );
     expect(await preview("")).toContain("<h1>Contents</h1>");
     expect(await preview("")).toContain("new nav on ");
-    expect(await preview("/p/root")).toBe(await preview(""));
+    expect(withoutNonce(await preview("/p/root"))).toBe(withoutNonce(await preview("")));
 
-    expect([await read("/p/about"), await read("/p/raw"), await read("/"), await read("/assets/root/site.css")]).toEqual(live);
+    expect(await readAll()).toEqual(live);
   });
 
   it("is never kept", async () => {
@@ -172,10 +175,9 @@ describe("the preview", () => {
       ]);
       return ["content-type", "content-disposition", "content-security-policy"].map((header) => headers.get(header));
     };
-    const LOCKED = "sandbox; default-src 'none'";
-    expect(await headersOf("logo.svg")).toEqual(["image/svg+xml", "attachment; filename*=UTF-8''logo.svg", LOCKED]);
-    expect(await headersOf("clip.html")).toEqual(["text/html", "inline; filename*=UTF-8''clip.html", "sandbox allow-scripts"]);
-    expect(await headersOf("worker.js")).toEqual(["text/javascript", "attachment; filename*=UTF-8''worker.js", null]);
+    expect(await headersOf("logo.svg")).toEqual(["image/svg+xml", "inline; filename*=UTF-8''logo.svg", SANDBOX]);
+    expect(await headersOf("clip.html")).toEqual(["text/html", "inline; filename*=UTF-8''clip.html", SANDBOX]);
+    expect(await headersOf("worker.js")).toEqual(["text/javascript", "inline; filename*=UTF-8''worker.js", null]);
   });
 
   it("answers a page that is not there, and a page never published, as not found", async () => {

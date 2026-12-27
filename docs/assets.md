@@ -25,22 +25,23 @@ with the URL can read one. Prefer a path, and for a file a private page shows, a
 
 ## Opening a file on its own
 
-A photo, a video, audio, plain text, JSON and HTML open in the browser. Every other file downloads under the
-name it was uploaded with, SVG, XML and PDF among them, and showing one in a frame downloads it too. A file
-can hold a script, and one opened as part of your site could act as whoever is signed in.
+A file opens in the browser if the browser can show it: a photo, a video, a PDF, a drawing, a feed. Any other
+downloads under the name it was uploaded with. A page can show one in a frame, and uses the rest as you would
+expect: an SVG in an image, a stylesheet, a font, a script, or a script that runs as a worker.
 
-A page uses files as before: an SVG in an image, a stylesheet, a font, a script, or a script that runs as a
-worker. No file can be a service worker.
-
-An HTML file, such as a small player or a game, can be shown in a frame on a page. It runs cut off from your
-site:
+An HTML, SVG or XML file can hold a script, and could act as whoever is signed in. So a new one that is opened or
+framed runs cut off from your site:
 
 - **No sign-in:** it has none of the reader's cookies, and can't act as them.
 - **No storage:** `localStorage` and the like are refused.
 - **No reaching across:** the page and the file can't touch each other, except by `postMessage`.
-- **Best in one piece:** fonts and module scripts loaded from your site are refused, so write them into the file.
+- **Only public files:** it can load your site's public files and data, and none that are private or hidden.
 
-HTML that should be a page of your site is published as a [page](pages.md) instead.
+Claude tells you when a file does something this stops. Publish that one as a [page](pages.md) instead, where you can
+allow it.
+
+A file that was on your site before this existed works as it always did, and so does a new version of it at the
+same path.
 
 ## Files of a page that isn't published yet
 

@@ -55,6 +55,9 @@ export interface Asset {
   contentType: string;
   size: number;
   createdAt: number;
+  // Set on a file first uploaded since files were isolated from the site. Absent, it is served as it was before;
+  // see assets/headers.ts. A new version of a file keeps what the one it replaces had.
+  isolated?: true;
 }
 
 // A file somebody added on a drop page: the platform's upload holding it, and what the browser said of it.

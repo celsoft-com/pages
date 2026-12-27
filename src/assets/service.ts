@@ -7,7 +7,7 @@ import { assets } from "../schema";
 import { size, sizeOver } from "../size";
 import { assetFile, encodeKey, newAssetFile } from "../store";
 import type { Asset } from "../types";
-import { fileHeaders, serveAs } from "./headers";
+import { fileHeaders, isDocument, serveAs } from "./headers";
 
 function extensionFor(filename: string, contentType: string): string {
   const dot = filename.lastIndexOf(".");
@@ -80,9 +80,11 @@ const PLACE = sql<string>`coalesce(${assets.asset}->>'file', 'assets/' || ${asse
 
 // Points these rows at their bytes, all of them in one transaction, and answers the rows as they now are and
 // the ones they replaced. A replaced file keeps its date, which says whether a page never published hides it;
-// see hidden.ts. A move names the rows it takes over from, and one that has changed since is refused: its
-// bytes may already be gone. The lock makes that hold, and keeps two batches from each half-replacing the other.
-export async function pointRows(app: PagesApp, next: readonly Asset[], from: readonly Asset[] = []) {
+// see hidden.ts. An upload also keeps whether the file is isolated; a new one is, as is a photo or the
+// like that becomes a document. A move names the rows it
+// takes over from, and one that has changed since is refused: its bytes may already be gone. The lock makes that
+// hold, and keeps two batches from each half-replacing the other.
+export async function pointRows(app: PagesApp, next: readonly Asset[], from: readonly Asset[] = [], uploaded = false) {
   return app.db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('assets', 0))`);
     const rowsOf = async (keys: string[]) =>
@@ -93,8 +95,16 @@ export async function pointRows(app: PagesApp, next: readonly Asset[], from: rea
       if (changed) throw new EndpointError(409, `${changed.path ?? changed.key} changed meanwhile. Try again.`);
     }
     const replaced = await rowsOf(next.map((asset) => asset.key));
-    const dates = new Map(replaced.map((asset) => [asset.key, asset.createdAt]));
-    const live = next.map((asset) => ({ ...asset, createdAt: dates.get(asset.key) ?? asset.createdAt }));
+    const before = new Map(replaced.map((asset) => [asset.key, asset]));
+    const live = next.map((asset) => {
+      const prior = before.get(asset.key);
+      const newlyDocument = isDocument(asset.contentType) && !(prior && isDocument(prior.contentType));
+      return {
+        ...asset,
+        createdAt: prior?.createdAt ?? asset.createdAt,
+        ...(uploaded ? { isolated: prior && !newlyDocument ? prior.isolated : (true as const) } : {}),
+      };
+    });
     await tx
       .insert(assets)
       .values(live.map((asset) => ({ key: asset.key, path: asset.path ?? null, asset })))
@@ -123,7 +133,7 @@ async function writeAssets(app: PagesApp, writes: { asset: Asset; body: Blob }[]
   const stored = writes.map(({ asset, body }) => ({ asset: { ...asset, file: newAssetFile() }, body }));
   try {
     await eachOf(stored, ({ asset, body }) => app.files.put(assetFile(asset), body, asset.contentType));
-    const { live, replaced } = await pointRows(app, stored.map(({ asset }) => asset));
+    const { live, replaced } = await pointRows(app, stored.map(({ asset }) => asset), [], true);
     // Kept pages are emptied once the endpoint answers, so nothing holds it up after the switch.
     app.waitUntil(dropUnused(app, replaced.map(assetFile)));
     return live;
@@ -205,8 +215,8 @@ async function assetBody(app: PagesApp, asset: Asset): Promise<ReadableStream | 
 async function served(app: PagesApp, asset: Asset, type?: string): Promise<Response> {
   const response = await app.files.response(assetFile(asset));
   if (response.status === 404) return response;
-  if (type) serveAs(response.headers, type);
-  fileHeaders(response.headers, asset.filename);
+  if (type) serveAs(response.headers, type, asset.filename);
+  else fileHeaders(response.headers, asset.filename, asset.isolated === true);
   return response;
 }
 
