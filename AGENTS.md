@@ -227,13 +227,12 @@ schema, `invalidates: "all"` and the `site` access point.
   template or script assembles cannot be seen and an empty list must not read as a clean site.
 - **The site icon is a path, not a setting.** An asset named `favicon.ico`, `.svg`, `.png`, `.webp` or `.jpg` in
   the `/root` folder is the site icon, first name in that order wins, and [favicon.ts](src/favicon.ts) serves it
-  at `/favicon.ico` with its own content type, through a page claiming that path in [serve.ts](src/serve.ts),
+  at `/favicon.ico` with the type its name says, through a page claiming that path in [serve.ts](src/serve.ts),
   gated and cached like the home page. Until one is uploaded the built-in default in
   [favicon-default.ts](src/favicon-default.ts) is served. The well-known URL is what carries it: a stored HTML page
   is verbatim and can be given no `link` tag. Never add a settings field for this, and never wrap a page to inject
-  an icon.
-  Its type comes from its name, never from the upload: it is the one uploaded file served at the top of the
-  site, where a script could register a service worker over every page.
+  an icon. Never serve it with the type the upload gave: it is the one uploaded file served at the top of the site,
+  where a script could register a service worker over every page.
 - **A path is gated by the nearest private path at or above it.** The site has one control point, `site`, where
   the owner manages and everyone reads. A private path is the only path with a point of its own, `path:<path>`,
   and `pointsFor` in [pages-app.ts](src/pages-app.ts) names a path's point, the point of every folder above it
