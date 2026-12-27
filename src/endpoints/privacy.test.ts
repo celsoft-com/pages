@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { assets } from "../schema";
 import { assetFile } from "../store";
+import { withoutNonce } from "../test/platform";
 import app from "../worker";
 
 let t: Awaited<ReturnType<typeof testApp>>;
@@ -62,7 +63,7 @@ describe("set_privacy", () => {
     const missing = await t.fetch("/p/trip/day9");
     expect(closed.status).toBe(missing.status);
     // The 404 page names the path it was asked for in its sign-in link, and nothing else differs.
-    expect((await closed.text()).replaceAll("day1", "day9")).toBe(await missing.text());
+    expect(withoutNonce(await closed.text()).replaceAll("day1", "day9")).toBe(withoutNonce(await missing.text()));
   });
 
   it("still lets the owner read and write it", async () => {

@@ -37,13 +37,13 @@ the site's title and theme.
 
 ## Connect Claude
 
-Add `https://<your-site>/mcp` as a custom connector in Claude, sign in, and approve. Then ask
-Claude to publish a page.
+Add `https://<your-site>/mcp` as a custom connector in Claude, sign in, and approve with your
+password. Then ask Claude to publish a page.
 
 ## Connect a script, a cron job, or an agent
 
-Anything without a browser uses the REST API. Make a token at `/tokens`, and choose how much it
-may do: `read` only, up to `manage`.
+Anything without a browser uses the REST API. Make a token at `/tokens`, with
+your password, and choose how much it may do: `read` only, up to `manage`.
 
 There is a skill that teaches any agent how to use it. Install it once:
 

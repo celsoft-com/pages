@@ -22,7 +22,8 @@ In Claude, add this as a custom connector:
 https://<your-site>/mcp
 ```
 
-Claude sends you to your own site to sign in, and asks you to approve the connection. Approve it.
+Claude sends you to your own site to sign in, and asks you to approve the connection. Type your password,
+keep the level at `manage`, and allow it.
 
 Claude can now read and write your site as you. A script, a cron job or an agent connects
 differently, with a token; see [connecting a client](api.md).

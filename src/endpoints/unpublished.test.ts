@@ -1,6 +1,7 @@
 import { testApp } from "@celsoft/platform/testing";
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { tokenFor, withoutNonce } from "../test/platform";
 import app from "../worker";
 
 let t: Awaited<ReturnType<typeof testApp>>;
@@ -28,12 +29,7 @@ const listed = async (path: string, as: Call = call) =>
 const live = async (path: string) => (await t.fetch(`/p${path}`, { redirect: "manual" })).status;
 
 async function readToken() {
-  const minted = await t.as(owner).fetch("/api/auth/api-key/create", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: "reader", metadata: { cap: "read" } }),
-  });
-  return t.as({ token: ((await minted.json()) as { key: string }).key });
+  return t.as({ token: await tokenFor(t, owner, "read") });
 }
 
 // Someone who may write the site but was given nothing on a path the owner closed.
@@ -97,7 +93,7 @@ describe("to a reader a never-published page does not exist", () => {
 
   const page = async (as: { fetch: typeof t.fetch }, url: string) => {
     const response = await as.fetch(url, { redirect: "manual" });
-    return [url, response.status, response.headers.get("location"), await response.text()];
+    return [url, response.status, response.headers.get("location"), withoutNonce(await response.text())];
   };
   const tool = async (as: { call: unknown }, name: string, input: Record<string, unknown> = {}) =>
     (as.call as Call)(name, input).then(

@@ -201,13 +201,23 @@ async function assetBody(app: PagesApp, asset: Asset): Promise<ReadableStream | 
   return (await app.files.get(assetFile(asset)))?.body ?? null;
 }
 
+// The platform decides what is shown and what is downloaded, and names it after where it is stored, which here
+// is only an id: this gives it the name it was uploaded with.
+async function namedResponse(app: PagesApp, asset: Asset): Promise<Response> {
+  const response = await app.files.response(assetFile(asset));
+  const how = response.headers.get("content-disposition")?.split(";", 1)[0];
+  const name = encodeURIComponent(asset.filename).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  if (how) response.headers.set("content-disposition", `${how}; filename*=UTF-8''${name}`);
+  return response;
+}
+
 // Serves a file's bytes. A file replaced since its row was read is looked up once more, so replacing one
 // never gives a reader a 404 in between.
 export async function assetResponse(app: PagesApp, asset: Asset): Promise<Response> {
-  const response = await app.files.response(assetFile(asset));
+  const response = await namedResponse(app, asset);
   if (response.status !== 404) return response;
   const now = await getAsset(app, asset.key);
-  return now && assetFile(now) !== assetFile(asset) ? app.files.response(assetFile(now)) : response;
+  return now && assetFile(now) !== assetFile(asset) ? namedResponse(app, now) : response;
 }
 
 // A URL under /assets/ is either a legacy hash key, stored verbatim, or a rooted path. A file with a

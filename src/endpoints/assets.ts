@@ -160,6 +160,9 @@ export const assetEndpoints = {
         "page's. A file under a page never published is hidden with it until it is published, except in /root, which " +
         "holds the whole site's files. An image uploaded to /root/favicon.ico, .svg, .png, .webp or .jpg becomes the " +
         "site icon, served at /favicon.ico. " +
+        "OPENED ON ITS OWN: a photo, a video, audio, plain text or JSON shows in the browser, and any other file, such as " +
+        "HTML, SVG, XML or PDF, downloads, in a frame too. A page still uses an SVG in an img tag, a stylesheet or a " +
+        "script. To show HTML, publish it with publish_page. " +
         BUNDLES,
       // One point is checked here, and every path in the handler, before anything is stored.
       access: {

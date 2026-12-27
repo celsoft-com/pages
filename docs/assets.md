@@ -23,6 +23,15 @@ A file uploaded without a path is stored under a hash of its bytes instead. Thos
 forever, but they sit in no bundle and cannot be moved, and no private path covers them, so anyone
 with the URL can read one. Prefer a path, and for a file a private page shows, a path inside it.
 
+## Opening a file on its own
+
+A photo, a video, audio, plain text and JSON open in the browser. Every other file downloads under the name it
+was uploaded with, HTML, SVG, XML and PDF among them, and showing one in a frame downloads it too. A file can
+hold a script, and one opened as a page of your site could act as whoever is signed in.
+
+A page uses files as before: an SVG in an image, a stylesheet, a script, a font. To show HTML, publish it as
+a [page](pages.md) instead of uploading it.
+
 ## Files of a page that isn't published yet
 
 A file under a page that was [never published](pages.md) is hidden with it. Its address answers the

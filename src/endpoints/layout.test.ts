@@ -2,6 +2,7 @@ import { testApp } from "@celsoft/platform/testing";
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as service from "../assets/service";
+import { tokenFor, withoutNonce } from "../test/platform";
 import app from "../worker";
 
 // Set to a path to make storing the file there fail, as storage can.
@@ -66,12 +67,7 @@ async function granted(name: string, level: number) {
 const siteWriter = () => granted("writer", 3);
 
 async function readToken() {
-  const minted = await t.as(owner).fetch("/api/auth/api-key/create", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: "reader", metadata: { cap: "read" } }),
-  });
-  return t.as({ token: ((await minted.json()) as { key: string }).key });
+  return t.as({ token: await tokenFor(t, owner, "read") });
 }
 
 describe("the preview", () => {
@@ -207,8 +203,10 @@ describe("to anyone who may not change the site's settings", () => {
     const live = ["/", "/p/about", "/p/raw", "/assets/root/site.css", "/assets/root/new.css", "/p/root/t/new"];
     for (const url of [...URLS.map((url) => `/preview-layout${url}`), ...live, "/data/_collections.json"]) {
       const response = await as.fetch(url, { redirect: "manual" });
-      const headers = [...response.headers].filter(([name]) => name !== "date" && name !== "server-timing");
-      seen.push([url, response.status, headers, await response.text()]);
+      const headers = [...response.headers]
+        .filter(([name]) => name !== "date" && name !== "server-timing")
+        .map(([name, value]) => [name, withoutNonce(value)]);
+      seen.push([url, response.status, headers, withoutNonce(await response.text())]);
     }
     if (as.call)
       for (const [name, input] of [...TOOLS, ...READS])
@@ -246,7 +244,7 @@ describe("to anyone who may not change the site's settings", () => {
     await change();
     for (const reader of [t, t.as(await t.signUp("guest@example.com")), await siteWriter(), await readToken()]) {
       const answer = async (url: string) =>
-        (await (await reader.fetch(url)).text()).replaceAll(url, "").replaceAll(encodeURIComponent(url), "");
+        withoutNonce(await (await reader.fetch(url)).text()).replaceAll(url, "").replaceAll(encodeURIComponent(url), "");
       const nothing = await answer("/p/zzz");
       for (const url of URLS) {
         expect((await reader.fetch(`/preview-layout${url}`)).status).toBe(404);

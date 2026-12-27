@@ -1,6 +1,7 @@
 import { testApp } from "@celsoft/platform/testing";
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { tokenFor, withoutNonce } from "../test/platform";
 import app from "../worker";
 
 let t: Awaited<ReturnType<typeof testApp>>;
@@ -28,12 +29,7 @@ const refusal = (promise: Promise<unknown>): Promise<string | null> =>
 const asOwner = async (url: string) => (await t.as(owner).fetch(url)).text();
 
 async function readToken() {
-  const minted = await t.as(owner).fetch("/api/auth/api-key/create", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: "reader", metadata: { cap: "read" } }),
-  });
-  return t.as({ token: ((await minted.json()) as { key: string }).key });
+  return t.as({ token: await tokenFor(t, owner, "read") });
 }
 
 async function siteWriter() {
@@ -152,8 +148,10 @@ describe("to a reader a hidden file does not exist", () => {
     for (const path of FILES)
       for (const url of [`/assets${path}`, `/preview-assets${path}`, `/preview-layout/assets${path}`]) {
         const response = await as.fetch(url, { redirect: "manual" });
-        const headers = [...response.headers].filter(([name]) => name !== "date" && name !== "server-timing");
-        seen.push([url, response.status, headers, await response.text()]);
+        const headers = [...response.headers]
+          .filter(([name]) => name !== "date" && name !== "server-timing")
+          .map(([name, value]) => [name, withoutNonce(value)]);
+        seen.push([url, response.status, headers, withoutNonce(await response.text())]);
       }
     if (!as.call) return seen;
     const tools: [string, Record<string, unknown>][] = [["list_assets", {}], ["get_site", {}], ["check_links", {}]];
@@ -197,7 +195,7 @@ describe("to a reader a hidden file does not exist", () => {
     const seen = async () => {
       const answers: unknown[] = [];
       for (const url of ["/assets/trip/kept/hush/a.png", "/preview-assets/trip/kept/hush/a.png", "/preview/open"])
-        answers.push(await (await writer.fetch(url)).text());
+        answers.push(withoutNonce(await (await writer.fetch(url)).text()));
       for (const [name, input] of [["list_assets", {}], ["list_bundle", { path: "/trip" }]] as const)
         answers.push(await (writer.call as Call)(name, input));
       return answers;

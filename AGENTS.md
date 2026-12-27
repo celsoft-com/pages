@@ -309,6 +309,11 @@ schema, `invalidates: "all"` and the `site` access point.
   platform's `create_upload`, and the size checked by the platform before the handler runs, so all arrive as a
   `File`. It checks the gate on every path before it stores anything. Never add a tool that returns binary bytes,
   never build an upload route by hand or take base64 in a JSON field, and never name an endpoint `create_upload`.
+- **An uploaded file never opens as a page of the site.** Its type is whatever its uploader said, and a script in
+  one opened on the session's origin acts as whoever reads it. `app.files.response` shows only a short list of
+  safe types and downloads the rest, sandboxed and never sniffed, so every stored file leaves through
+  `assetResponse` in [service.ts](src/assets/service.ts), which adds only the name it was uploaded with. Never answer with
+  stored bytes any other way. HTML pages are still served as written on that origin, and so is a drafted layout file.
 - **The drop page only takes files, and only its maker's.** When a client can't send a file itself,
   `create_drop_link` makes a link ([drops.ts](src/drops.ts)) that opens for that user alone, for a day. The page
   ([drop-page/](drop-page)) sends through the platform's uploads and records which arrived, and the client reads

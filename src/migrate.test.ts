@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testApp } from "@celsoft/platform/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { tokenFor } from "./test/platform";
 import app from "./worker";
 
 type Site = Awaited<ReturnType<typeof testApp>>;
@@ -30,12 +31,7 @@ async function site(alter: (path: string, body: string) => string = (_path, body
   const t: Site = await testApp(app);
   sites.push(t);
   const owner = await t.signUp("owner@example.com");
-  const minted = await t.as(owner).fetch("/api/auth/api-key/create", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: "migrate", metadata: { cap: "manage" } }),
-  });
-  const { key } = (await minted.json()) as { key: string };
+  const key = await tokenFor(t, owner, "manage");
   const server = createServer(async (request, reply) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);

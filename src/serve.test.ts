@@ -3,6 +3,7 @@ import { testApp } from "@celsoft/platform/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { assets } from "./schema";
 import { assetFile } from "./store";
+import { withoutNonce } from "./test/platform";
 import app from "./worker";
 
 let t: Awaited<ReturnType<typeof testApp>>;
@@ -74,7 +75,7 @@ describe("/preview", () => {
       const drafted = await caller.fetch("/preview/about");
       const missing = await caller.fetch("/preview/nothing");
       expect(drafted.status).toBe(404);
-      expect((await drafted.text()).replaceAll("about", "nothing")).toBe(await missing.text());
+      expect(withoutNonce(await drafted.text()).replaceAll("about", "nothing")).toBe(withoutNonce(await missing.text()));
     }
   });
 });
@@ -152,6 +153,25 @@ describe("/assets", () => {
     expect(response.headers.get("content-type")).toBe("image/svg+xml");
     expect(await response.text()).toBe("<svg/>");
     expect((await t.fetch("/assets/trip/none.svg")).status).toBe(404);
+  });
+
+  it("downloads HTML, SVG, XML and PDF under the file's own name, sandboxed, and shows a photo", async () => {
+    const disposition = async (name: string, type: string) => {
+      const file = new File(["<script>alert(1)</script>"], name, { type });
+      await call("upload_asset", { file, path: `/up/${name.toLowerCase()}` });
+      const { status, headers } = await t.fetch(`/assets/up/${encodeURIComponent(name.toLowerCase())}`);
+      expect([status, headers.get("x-content-type-options"), headers.get("content-security-policy")], name).toEqual([
+        200,
+        "nosniff",
+        "sandbox; default-src 'none'",
+      ]);
+      return headers.get("content-disposition");
+    };
+    expect(await disposition("Page.html", "text/html")).toBe("attachment; filename*=UTF-8''Page.html");
+    expect(await disposition("Logo.svg", "image/svg+xml")).toBe("attachment; filename*=UTF-8''Logo.svg");
+    expect(await disposition("Feed.xml", "application/xml")).toBe("attachment; filename*=UTF-8''Feed.xml");
+    expect(await disposition("It's (1).pdf", "application/pdf")).toBe("attachment; filename*=UTF-8''It%27s%20%281%29.pdf");
+    expect(await disposition("Photo.png", "image/png")).toBe("inline; filename*=UTF-8''Photo.png");
   });
 });
 

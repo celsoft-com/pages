@@ -2,6 +2,7 @@ import { testApp } from "@celsoft/platform/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MAX_INSTRUCTIONS } from "./instructions";
 import { siteValues } from "./schema";
+import { tokenFor } from "./test/platform";
 import app from "./worker";
 
 let t: Awaited<ReturnType<typeof testApp>>;
@@ -14,13 +15,7 @@ beforeEach(async () => {
 afterEach(() => t.close());
 
 async function tokenWith(cap: string) {
-  const minted = await t.as(owner).fetch("/api/auth/api-key/create", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: cap, metadata: { cap } }),
-  });
-  const { key } = (await minted.json()) as { key: string };
-  return t.as({ token: key });
+  return t.as({ token: await tokenFor(t, owner, cap) });
 }
 
 async function refusal(call: Promise<unknown>): Promise<string | null> {

@@ -13,8 +13,10 @@ a call is wrapped.
 ## Over MCP
 
 Add `https://<your-site>/mcp` as a custom connector, sign in with your account on the site and
-approve. The client discovers the rest itself: the sign-in is OAuth, and the tool list carries
-each tool's description and the schema of its arguments.
+approve, with your password and the level the client may use. A client given `read` reaches only the
+tools that read, and one that isn't Claude starts there unless you pick more. The client discovers the
+rest itself: the sign-in is OAuth, and the tool list carries each tool's description and the schema of
+its arguments. See what you connected, and end a connection, at `/connected-apps`.
 
 ## Over REST
 
@@ -55,8 +57,8 @@ same document as pages.
 
 ## Tokens
 
-Make a token at `/tokens` while signed in, and give it a cap: `read`, `create`, `write`, `delete` or
-`manage`. A token acts as you, never above its cap: a `read` token gets a 403 on anything but a
+Make a token at `/tokens` while signed in, with your password, and give it a cap: `read`, `create`,
+`write`, `delete` or `manage`. A token acts as you, never above its cap: a `read` token gets a 403 on anything but a
 read, and is refused the reads that are for writing the site, such as your instructions and a
 page's working copy. A call that names a path is checked on that path, and a cap too low for it answers 404, the
 same as a path that is not there. Revoke a token on the same screen.
@@ -72,11 +74,14 @@ A refused call is an HTTP status and a message saying what was wrong.
 | 403 | A `read` token asked for something other than a read. |
 | 404 | Nothing at that path, or a path you may not reach: the two look the same. |
 | 409 | A revision conflict: the `if_rev` you passed is stale. Re-read and reapply. |
-| 413 | An upload larger than the ceiling, refused unread. |
+| 413 | An upload larger than the ceiling, or any other call over 1 MB. Refused unread. |
 | 429 | Too many requests from one caller. `retry-after` says when to try again. |
 
 409 exists so a service retrying on a schedule can tell a stale revision from a dead token without
 reading the sentence.
+
+A REST call that sends no file is at most 1 MB, a page's whole content included. A page near that size usually
+holds pictures or data written into it: store those as [files](assets.md) and link to them.
 
 ## Bytes
 
@@ -107,7 +112,8 @@ curl -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
 100 MB. Every path is checked before anything is stored, and each must end as its file's name does. When
 the call is refused, the same ids work again.
 
-A person can have 200 files and 1 GB waiting at once.
+Creating an upload takes someone who may write somewhere on the site; to anyone else it is a 404. A person
+can have 200 files and 1 GB waiting at once, and the whole site 2,000 files and 10 GB.
 
 ### Files a person adds in their browser
 
