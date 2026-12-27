@@ -130,7 +130,7 @@ describe("get_asset", () => {
     await upload("/big.css", "x".repeat(256 * 1024 + 1));
     expect(await refusal(call("get_asset", { path: "/photo.png" }))).toMatch(/^400 .*image\/png, not a text file/);
     expect(await refusal(call("get_asset", { path: "/fake.css" }))).toMatch(/^400 .*not a text file/);
-    expect(await refusal(call("get_asset", { path: "/big.css" }))).toMatch(/^400 .*262145 bytes/);
+    expect(await refusal(call("get_asset", { path: "/big.css" }))).toMatch(/^400 \/big\.css is 256 KB and 1 byte; a tool returns text up to 256 KB\. /);
     expect(await refusal(call("get_asset", { path: "/none.css" }))).toBe("400 No asset exists at /none.css");
   });
 

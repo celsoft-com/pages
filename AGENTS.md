@@ -296,6 +296,9 @@ schema, `invalidates: "all"` and the `site` access point.
   and reading back takes the key the client got with the link, stored as a hash. The page itself
   ([drop-page.ts](src/drop-page.ts)) is the same for everyone, refuses frames, runs only its own bundle and cuts
   itself off from whatever opened it. Never loosen one of those, and never answer the page with an upload id.
+- **A size is said as the platform says it.** [size.ts](src/size.ts) is the only place a size becomes words, for the
+  Worker, the admin and the drop page alike. It repeats the platform's own wording, which the package does not
+  export, and [size.test.ts](src/size.test.ts) holds the two together. A refusal gives both sizes, never raw bytes.
 - **The drop page's components are Service Dark's.** `drop-page/service-dark/` is the kit copied unchanged from
   the platform. Never edit or restyle one, or add one there: ask for it in the design system, then copy it.
 - **Every URL the site hands out comes from `APP_URL`.** `urlFor` and `dataUrl` in

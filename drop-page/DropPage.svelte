@@ -2,7 +2,8 @@
 <script>
   import { Button, LoadingBar, PropertyList, announce } from "./service-dark";
   import { call } from "../.platform/client";
-  import { sizeOf, sendAhead } from "./send.js";
+  import { size, tooBig } from "../src/size";
+  import { sendAhead } from "./send.js";
 
   let { drop } = $props();
 
@@ -20,7 +21,7 @@
   const added = $derived(earlier + files.filter((file) => file.status === "added").length);
   const failed = $derived(files.filter((file) => file.status === "failed"));
   const shown = { waiting: () => "Waiting", sending: (file) => `Sending, ${Math.floor(file.sent * 100)}%`, added: () => "Added", failed: () => "Not added" };
-  const rows = $derived(files.map((file) => ({ key: file.name, hint: sizeOf(file.size), value: shown[file.status](file) })));
+  const rows = $derived(files.map((file) => ({ key: file.name, hint: size(file.size), value: shown[file.status](file) })));
 
   async function open() {
     try {
@@ -48,13 +49,13 @@
     for (const original of chosen) {
       const name = nameFor(original.name);
       files = files.filter((file) => file.name !== name);
-      const tooBig = original.size > link.max_bytes;
+      const error = tooBig(original.size, link.max_bytes);
       files.push({
         name,
         size: original.size,
         sent: 0,
-        status: tooBig ? "failed" : "waiting",
-        error: tooBig ? `It is ${sizeOf(original.size)} and the most this site takes is ${sizeOf(link.max_bytes)}.` : "",
+        status: error ? "failed" : "waiting",
+        error,
         original: name === original.name ? original : new File([original], name, { type: original.type }),
       });
     }
@@ -114,7 +115,7 @@
       {:else if stage === "open"}
         <h1 class="title">Add your files</h1>
         <p class="body">{link.purpose}</p>
-        <p class="body">Choose them, or drop them anywhere on this page. Each can be up to {sizeOf(link.max_bytes)}.</p>
+        <p class="body">Choose them, or drop them anywhere on this page. Each can be up to {size(link.max_bytes)}.</p>
         <input bind:this={picker} type="file" multiple hidden onchange={picked} />
         <Button variant={added && !sending ? "secondary" : "primary"} icon="plus" onclick={() => picker.click()}>Choose files</Button>
         {#each failed as file (file.name)}

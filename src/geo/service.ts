@@ -2,6 +2,7 @@ import { EndpointError } from "@celsoft/platform";
 import { assetUrlFor, putAsset } from "../assets/service";
 import { normalizeAssetPath } from "../pages/path";
 import type { PagesApp } from "../pages-app";
+import { size, sizeOver } from "../size";
 import {
   PREFERS,
   PROFILES,
@@ -191,7 +192,7 @@ export async function routeToAsset(
   if (bytes.byteLength > MAX_ASSET_BYTES) {
     throw new EndpointError(
       400,
-      `That route is ${Math.round(bytes.byteLength / (1024 * 1024))} MB of geometry. Pass simplify_m to reduce it.`,
+      `That route is ${sizeOver(bytes.byteLength, MAX_ASSET_BYTES)}; this stores routes up to ${size(MAX_ASSET_BYTES)}. Pass simplify_m to reduce it.`,
     );
   }
 

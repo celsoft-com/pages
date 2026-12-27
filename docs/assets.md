@@ -55,7 +55,7 @@ icon before it has a page.
 
 Ask Claude: "put this video on my trip page". Each file can be up to 100 MB. That ceiling is the
 host's, not a setting, and a file can't be sent in pieces, so something bigger has to be made smaller
-first.
+first. One over it is refused with both sizes: "trip.mp4 is 140 MB; this app takes files up to 100 MB".
 
 How the file gets there is Claude's to work out:
 

@@ -4,6 +4,7 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { normalizeAssetPath } from "../pages/path";
 import { type PagesApp, pointsFor } from "../pages-app";
 import { assets } from "../schema";
+import { size, sizeOver } from "../size";
 import { assetFile, encodeKey, newAssetFile } from "../store";
 import type { Asset } from "../types";
 
@@ -262,7 +263,7 @@ export function textTypeFor(path: string): string {
 export function refuseLongText(where: string, text: string): void {
   const bytes = new TextEncoder().encode(text).length;
   if (bytes > MAX_TEXT)
-    throw new EndpointError(400, `${where} is ${bytes} bytes and the most a tool handles as text is ${MAX_TEXT}.`);
+    throw new EndpointError(400, `${where} is ${sizeOver(bytes, MAX_TEXT)}; a tool takes text up to ${size(MAX_TEXT)}.`);
 }
 
 // A text file's contents, exactly: decoded only when every byte survives going back.
@@ -275,7 +276,7 @@ export async function assetText(app: PagesApp, asset: Asset): Promise<string> {
   if (asset.size > MAX_TEXT)
     throw new EndpointError(
       400,
-      `${name} is ${asset.size} bytes and the most a tool returns is ${MAX_TEXT}. Fetch ${url} over HTTP to read it.`,
+      `${name} is ${sizeOver(asset.size, MAX_TEXT)}; a tool returns text up to ${size(MAX_TEXT)}. Fetch ${url} over HTTP to read it.`,
     );
   const body = await assetBody(app, asset);
   if (!body) throw new EndpointError(400, `No asset exists at ${name}`);

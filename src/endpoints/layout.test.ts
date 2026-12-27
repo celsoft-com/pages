@@ -468,7 +468,7 @@ describe("working on the draft", () => {
     expect(await asset("/root/photo.jpg")).toMatch(/^400 \/root\/photo\.jpg is image\/jpeg, not a text file/);
     expect(await asset("/root/new.png")).toMatch(/^400 \/root\/new\.png is not a text file/);
     expect(await asset("/root/a~b.css")).toMatch(/^400 /);
-    expect(await asset("/root/big.css", "x".repeat(256 * 1024 + 1))).toMatch(/^400 .*262144/);
+    expect(await asset("/root/big.css", "x".repeat(256 * 1024 + 1))).toMatch(/^400 the asset \/root\/big\.css is 256 KB and 1 byte; a tool takes text up to 256 KB/);
     expect(await refusal(call("save_layout_draft", {}))).toMatch(/^400 Pass head/);
     expect((await call("get_layout_draft")).pieces).toEqual([]);
   });

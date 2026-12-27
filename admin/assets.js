@@ -1,9 +1,8 @@
 import { call } from "../.platform/client";
 import { sendAhead } from "../drop-page/send.js";
+import { size } from "../src/size";
 import { render } from "./main.js";
 import { confirmInPlace, el, field, flash, form, input, link, muted, panel, pill, submit, text } from "./ui.js";
-
-const size = (bytes) => (bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1048576).toFixed(1)} MB`);
 
 // The most that goes up in the call itself. The Worker holds such a body whole, so a larger file is sent ahead.
 const IN_THE_CALL = 10 * 1024 * 1024;

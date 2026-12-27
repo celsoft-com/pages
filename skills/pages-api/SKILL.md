@@ -141,7 +141,7 @@ anyone has to look at.
 **A file over 100 MB is a dead end, not a different door.** The size ceiling is the host's, so there
 is no way to send a file in pieces and nothing to be gained by trying another client. It has to be made
 smaller before it goes up. Say so to the owner in plain words, such as "that video is 140 MB and the most
-your site takes is 100", rather than retrying, and never quietly upload a cropped or degraded version of
+your site takes is 100 MB", rather than retrying, and never quietly upload a cropped or degraded version of
 what they gave you.
 
 ## Making a call from a shell

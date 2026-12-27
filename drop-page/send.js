@@ -3,10 +3,7 @@
 
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
-export const sizeOf = (bytes) =>
-  bytes < 1048576 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1048576).toFixed(1).replace(".0", "")} MB`;
-
-// The platform's refusals name ids, limits in bytes and SHA-256, so each is said again for whoever added the file.
+// The platform's refusals name ids, counts of uploads and SHA-256, so each is said again for whoever added the file.
 const REFUSALS = {
   401: "You are signed out. Sign in again, then add it once more.",
   404: "This site cannot take files this way yet. Its owner needs to update it.",
