@@ -30,6 +30,10 @@ export const FILE_PREVIEW_URL = z
       "page is published. Whoever may write the file reads it here.",
   );
 
+export const REFS_SEEN = z
+  .record(z.string(), z.string().nullable())
+  .describe("Field name to the collection its ids come from, null when it is declared but you cannot open that one");
+
 export const BUNDLES =
   "Organization is a folder tree and nothing more. A path is a bundle and holds everything at or under it: /trip " +
   "holds /trip/items, /trip/images/photo.jpg and /trip/day1/items alike, and /trip/day1 holds that last one too. " +

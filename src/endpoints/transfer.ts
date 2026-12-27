@@ -2,7 +2,7 @@ import { EndpointError, endpoint } from "@celsoft/platform";
 import { z } from "zod";
 import { bundleContents, ROOT_IS_NOT_A_BUNDLE } from "../inventory";
 import { type PagesApp, pointsFor } from "../pages-app";
-import { allowed } from "../privacy";
+import { allowed, refsSeen } from "../privacy";
 import { hiddenFiles, withoutHidden } from "../hidden";
 import { leaveRedirects } from "../redirects";
 import {
@@ -26,6 +26,7 @@ import {
   HIDDEN_FILES,
   previewAssetUrl,
   previewUrlFor,
+  REFS_SEEN,
   requirePath,
   urlFor,
 } from "./shared";
@@ -79,10 +80,9 @@ const TRANSFER_OUTPUT = z.object({
           .describe("Present on a page that has never been published: it arrives as a draft, not a live page"),
         items: z.number().optional().describe("Collections only: how many items travelled"),
         rev: z.number().optional().describe("Collections only: the rev it now holds"),
-        refs: z
-          .record(z.string(), z.string())
-          .optional()
-          .describe("Collections only: the reference constraints that came with it"),
+        refs: REFS_SEEN.optional().describe(
+          "Collections only: the reference constraints that came with it, null where you cannot open the collection",
+        ),
         bytes: z.number().optional().describe("Assets only"),
       }),
     )
@@ -135,10 +135,11 @@ async function transferResult(
 ): Promise<z.infer<typeof TRANSFER_OUTPUT>> {
   const hiddenNow = await hiddenFiles(app);
   const { left: redirects, withheld } = await leaveRedirects(app, transfer, hiddenThen, hiddenNow);
-  const [stale, rest, privacy] = await Promise.all([
+  const [stale, rest, privacy, refs] = await Promise.all([
     staleReferences(app, transfer),
     restOfBundle(app, transfer, hiddenNow),
     privacyChanges(app, transfer, hiddenThen, hiddenNow),
+    refsSeen(app, transfer.resources.map((r) => r.refs ?? {})),
   ]);
   const notes: string[] = [];
 
@@ -183,7 +184,7 @@ async function transferResult(
     from: transfer.from,
     ...(transfer.to === null ? {} : { to: transfer.to }),
     applied: transfer.applied,
-    resources: transfer.resources.map((r) => ({
+    resources: transfer.resources.map((r, i) => ({
       kind: r.kind,
       from: r.from,
       to: r.to,
@@ -200,7 +201,7 @@ async function transferResult(
           }),
       ...(r.title === undefined ? {} : { title: r.title }),
       ...(r.published === false ? { published: false as const } : {}),
-      ...(r.items === undefined ? {} : { items: r.items, rev: r.rev, refs: r.refs }),
+      ...(r.items === undefined ? {} : { items: r.items, rev: r.rev, refs: refs[i] }),
       ...(r.bytes === undefined ? {} : { bytes: r.bytes }),
     })),
     breaks: transfer.breaks,
@@ -306,7 +307,7 @@ export const transferEndpoints = {
             path: z.string(),
             items: z.number().describe("How many items it holds"),
             rev: z.number().describe("The collection rev, for reorder_items"),
-            refs: z.record(z.string(), z.string()).describe("Field name to the collection its ids come from"),
+            refs: REFS_SEEN,
             url: z.string().describe("Serves the items as a bare JSON array"),
           }),
         ),
@@ -333,11 +334,12 @@ export const transferEndpoints = {
           ? { url: urlFor(app, entry.path) }
           : { url: previewUrlFor(app, entry.path), published: false as const }),
       }));
-      const collections = contents.collections.map((c) => ({
+      const refs = await refsSeen(app, contents.collections.map((c) => c.refs));
+      const collections = contents.collections.map((c, i) => ({
         path: c.path,
         items: c.count,
         rev: c.rev,
-        refs: c.refs,
+        refs: refs[i],
         url: dataUrl(app, c.path),
       }));
       const assets = contents.assets.map((a) => ({

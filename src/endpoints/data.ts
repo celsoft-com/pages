@@ -14,9 +14,9 @@ import {
   setRefs,
 } from "../data/service";
 import { collectionEntries } from "../inventory";
-import { allowed } from "../privacy";
+import { allowed, refsSeen } from "../privacy";
 import type { Item } from "../types";
-import { atPath, BUNDLES, CONTENT_IS_DATA, dataUrl, requirePath as requireAnyPath, site } from "./shared";
+import { atPath, BUNDLES, CONTENT_IS_DATA, dataUrl, REFS_SEEN, requirePath as requireAnyPath, site } from "./shared";
 
 const SERVING =
   "How it is served: take the collection path, prefix /data and add .json. Collection /a/b is served at /data/a/b.json, " +
@@ -118,21 +118,25 @@ export const dataEndpoints = {
             path: z.string(),
             items: z.number().describe("How many items it holds"),
             rev: z.number().describe("The collection rev, for reorder_items"),
-            refs: z.record(z.string(), z.string()).describe("Field name to the collection its ids come from"),
+            refs: REFS_SEEN,
             url: z.string().describe("Serves the items as a bare JSON array"),
           }),
         ),
       }),
     },
-    async (_input, app) => ({
-      collections: (await allowed(app, await collectionEntries(app), (c) => c.path)).map((c) => ({
-        path: c.path,
-        items: c.count,
-        rev: c.rev,
-        refs: c.refs,
-        url: dataUrl(app, c.path),
-      })),
-    }),
+    async (_input, app) => {
+      const entries = await allowed(app, await collectionEntries(app), (c) => c.path);
+      const refs = await refsSeen(app, entries.map((c) => c.refs));
+      return {
+        collections: entries.map((c, i) => ({
+          path: c.path,
+          items: c.count,
+          rev: c.rev,
+          refs: refs[i],
+          url: dataUrl(app, c.path),
+        })),
+      };
+    },
   ),
 
   list_items: endpoint(
@@ -629,7 +633,8 @@ export const dataEndpoints = {
         refs: z
           .record(z.string(), z.string())
           .describe(
-            'Field name to referenced collection path, for example {"group": "/trip/filters"}. An empty object clears every constraint.',
+            'Field name to referenced collection path, for example {"group": "/trip/filters"}. This replaces every constraint declared before, so repeat the ones to keep; an empty object clears them all. ' +
+              "One that list_collections shows as null cannot be repeated by you: leave such a collection's refs to the owner.",
           ),
       }),
       output: z.object({
@@ -682,13 +687,18 @@ export const dataEndpoints = {
           .object({
             path: z.string(),
             checked: z.number().describe("Records examined"),
-            refs_declared: z.record(z.string(), z.string()).describe("What was verified"),
+            refs_declared: z
+              .record(z.string(), z.string().nullable())
+              .describe("What was verified. A field that is null was checked against a collection you cannot open."),
             broken: z.array(
               z.object({
                 id: z.string(),
                 field: z.string(),
                 value: z.unknown().describe("The stored value that matches no id"),
-                references: z.string().describe("The collection it should have named"),
+                references: z
+                  .string()
+                  .nullable()
+                  .describe("The collection it should have named, null when you cannot open it"),
               }),
             ),
           })

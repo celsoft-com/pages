@@ -302,6 +302,31 @@ describe("a reference across a private path the caller cannot open", () => {
     );
   });
 
+  it("shows as declared but never named in list_collections and check_refs, and in full to the owner", async () => {
+    await call("put_item", { path: "/pub", id: "two", fields: { who: "nobody", to: "nowhere" } });
+    await call("put_item", { path: "/open", id: "o", fields: {} });
+    await call("set_collection_refs", { path: "/pub", refs: { who: "/secret/people", to: "/open" } });
+    const reader = t.as(await t.signUp("reader@example.com"));
+    const read: Call = (name, input) => reader.call(name, input) as Promise<any>;
+
+    for (const [as, who] of [[read, null], [write, null], [call, "/secret/people"]] as const) {
+      const listed = await as("list_collections", {});
+      const refs = { who, to: "/open" };
+      expect(listed.collections.find((c: { path: string }) => c.path === "/pub").refs).toEqual(refs);
+      const checked = await as("check_refs", { path: "/pub" });
+      expect(checked).toEqual({
+        path: "/pub",
+        checked: 2,
+        refs_declared: refs,
+        broken: [
+          { id: "two", field: "who", value: "nobody", references: who },
+          { id: "two", field: "to", value: "nowhere", references: "/open" },
+        ],
+      });
+      if (who === null) expect(JSON.stringify([listed, checked])).not.toContain("secret");
+    }
+  });
+
   it("is counted and never named by delete_item", async () => {
     await call("put_item", { path: "/open", id: "o", fields: { to: "one" } });
     await call("set_collection_refs", { path: "/open", refs: { to: "/pub" } });

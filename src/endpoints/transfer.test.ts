@@ -263,6 +263,17 @@ describe("a private path the caller cannot open, inside what they transfer", () 
   const KEPT = ["/trip/kept", "/trip/kept/stops", "/trip/kept/a.txt"];
   const status = async (url: string) => (await t.fetch(url, { redirect: "manual" })).status;
 
+  it("is not named by a reference to it, which still travels", async () => {
+    await closedInside();
+    await call("set_collection_refs", { path: "/trip/kinds", refs: { stop: "/trip/kept/stops" } });
+    const refsIn = (entries: { refs?: unknown }[]) => entries.flatMap((entry) => (entry.refs ? [entry.refs] : []));
+    const unnamed = [{ stop: null }];
+    expect(refsIn((await write("list_bundle", { path: "/trip" })).collections)).toEqual(unnamed);
+    expect(refsIn((await write("copy_bundle", { from: "/trip", to: "/copy" })).resources)).toEqual(unnamed);
+    expect(refsIn((await write("copy_bundle", { from: "/trip", to: "/copy", confirm: true })).resources)).toEqual(unnamed);
+    expect(refsIn((await call("list_bundle", { path: "/copy" })).collections)).toEqual([{ stop: "/trip/kept/stops" }]);
+  });
+
   it.each([
     ["copy_bundle", { from: "/trip", to: "/copy" }],
     ["move_bundle", { from: "/trip", to: "/copy" }],

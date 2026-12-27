@@ -291,7 +291,9 @@ schema, `invalidates: "all"` and the `site` access point.
   `breaks`, `pages_to_update` and `privacy_changes` leave out what the caller could not open.
   A reference crosses paths too: `set_collection_refs` needs `read` on each target, `put_item` names a target and
   suggests its ids only to a caller who may read it, and `delete_item` counts the records a caller cannot open in
-  `orphaned_unseen` without naming where they are.
+  `orphaned_unseen` without naming where they are. A reply that carries `refs` (`list_collections`, `list_bundle`,
+  `check_refs` and the transfers) passes them through `refsSeen` in [privacy.ts](src/privacy.ts), which keeps the
+  field and makes a target the caller cannot open null, so a writer sees a constraint they would drop.
 - **Bytes leave by HTTP, and only text through a tool.** A tool result is text in the calling agent's context, so
   a binary asset never comes back that way: `/assets/<path>` is the only way to read one, and `list_assets` hands
   out the URLs. `get_asset` returns a text file, because a client with no HTTP of its own, such as a Claude

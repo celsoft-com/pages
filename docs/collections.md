@@ -70,7 +70,8 @@ collection with nothing declared comes back saying nothing was checked, not that
 
 You can only reference a collection you can open. Where the owner has pointed a field at a
 [private](privacy.md) one, the check still holds for everyone who writes, but a refusal does not name
-that collection or its ids to someone who cannot open it. Deleting an item that private records point
+that collection or its ids to someone who cannot open it. They still see that the field is declared,
+with nothing where the path would be. Deleting an item that private records point
 at says how many, not where.
 
 ## It is public

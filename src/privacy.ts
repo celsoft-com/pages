@@ -140,6 +140,19 @@ export const allowed = <T>(
   level: Level = "read",
 ): Promise<T[]> => keep(app.access, items, pathOf, level);
 
+// References as this caller may see them: a target they could not open is null, so the field still shows as
+// declared and the path is never named.
+export async function refsSeen(
+  app: PagesApp,
+  declared: readonly Record<string, string>[],
+): Promise<Record<string, string | null>[]> {
+  const targets = [...new Set(declared.flatMap((refs) => Object.values(refs)))];
+  const open = new Set(await allowed(app, targets, (target) => target));
+  return declared.map((refs) =>
+    Object.fromEntries(Object.entries(refs).map(([field, target]) => [field, open.has(target) ? target : null])),
+  );
+}
+
 async function keep<T>(
   access: PagesApp["access"],
   items: readonly T[],

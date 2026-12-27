@@ -3,7 +3,7 @@ import { similarity } from "./match";
 import { normalizePath } from "../pages/path";
 import { asc, eq } from "drizzle-orm";
 import { type PagesApp, pointsFor } from "../pages-app";
-import { allowed, publicOnly } from "../privacy";
+import { allowed, publicOnly, refsSeen } from "../privacy";
 import { collectionSummaries } from "../schema";
 import { collectionFile } from "../store";
 import type { Collection, CollectionSummary, Item } from "../types";
@@ -358,8 +358,8 @@ export async function brokenRefs(
 ): Promise<{
   path: string;
   checked: number;
-  refs_declared: Record<string, string>;
-  broken: { id: string; field: string; value: unknown; references: string }[];
+  refs_declared: Record<string, string | null>;
+  broken: { id: string; field: string; value: unknown; references: string | null }[];
   warning?: string;
 }> {
   const normalized = normalizeCollectionPath(path);
@@ -391,20 +391,20 @@ export async function brokenRefs(
   for (const target of new Set(fields.map((name) => collection.refs[name])))
     known.set(target, await idsIn(app, target));
 
-  const broken: { id: string; field: string; value: unknown; references: string }[] = [];
+  const [declared] = await refsSeen(app, [collection.refs]);
+  const broken: { id: string; field: string; value: unknown; references: string | null }[] = [];
   for (const item of collection.items)
     for (const name of fields) {
       const value = item[name];
       if (value === null || value === undefined) continue;
-      const target = collection.refs[name];
-      if (typeof value === "string" && known.get(target)!.has(value)) continue;
-      broken.push({ id: item.id, field: name, value, references: target });
+      if (typeof value === "string" && known.get(collection.refs[name])!.has(value)) continue;
+      broken.push({ id: item.id, field: name, value, references: declared[name] });
     }
 
   return {
     path: normalized,
     checked: collection.items.length,
-    refs_declared: collection.refs,
+    refs_declared: declared,
     broken,
   };
 }

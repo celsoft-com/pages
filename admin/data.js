@@ -16,7 +16,7 @@ export async function collectionsView() {
           {},
           el("td", {}, link(c.path, to("/collection", { path: c.path })), text("div", c.url, { className: "small muted mono" })),
           el("td", {}, String(c.items)),
-          el("td", { className: "small muted mono" }, Object.entries(c.refs).map(([f, target]) => `${f} → ${target}`).join(", ")),
+          el("td", { className: "small muted mono" }, Object.entries(c.refs).map(([f, target]) => `${f} → ${target ?? "a private collection"}`).join(", ")),
           el(
             "td",
             { className: "actions" },
