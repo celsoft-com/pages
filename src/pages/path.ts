@@ -14,7 +14,16 @@ export const HOME_IS_GENERATED =
   `No page is stored at ${ROOT_BUNDLE}, so / serves the generated contents, a list of every public page. ` +
   `Publish at ${ROOT_BUNDLE} to replace it with a home page of your own.`;
 
-export function normalizePath(input: string): string {
+// Normalized until it stays the same, so a normalized path always normalizes to itself. The gate checks a path
+// read once and a lookup may read that again, so one that came out different the second time, such as
+// /%2574rip or /trip.md.md, would be gated as one place and answered from another.
+const settled = (once: (input: string) => string) => (input: string): string => {
+  let path = once(input);
+  for (let next = once(path); next !== path; next = once(path)) path = next;
+  return path;
+};
+
+export const normalizePath = settled((input) => {
   let path = input.trim();
   try {
     path = decodeURIComponent(path);
@@ -39,7 +48,7 @@ export function normalizePath(input: string): string {
 
   if (segments.length === 0) return "/";
   return "/" + segments.join("/");
-}
+});
 
 export function isValidPath(path: string): boolean {
   return /^\/(?:[a-z0-9._~-]+(?:\/[a-z0-9._~-]+)*)?$/.test(path);
@@ -47,7 +56,7 @@ export function isValidPath(path: string): boolean {
 
 // Assets keep their filename whole. The page normalizer strips .html/.md and pops a trailing
 // "index", which would turn an asset at /foo/index.html into /foo and /notes.md into /notes.
-export function normalizeAssetPath(input: string): string {
+export const normalizeAssetPath = settled((input) => {
   let path = input.trim();
   try {
     path = decodeURIComponent(path);
@@ -61,7 +70,7 @@ export function normalizeAssetPath(input: string): string {
   const segments = path.split("/").filter((s) => s.length > 0 && s !== "." && s !== "..");
   if (segments.length === 0) return "/";
   return "/" + segments.join("/");
-}
+});
 
 // Paths the site serves as themselves rather than as a page: its own routes and the platform's.
 export const SERVED_AS_IS = [
