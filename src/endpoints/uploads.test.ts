@@ -202,7 +202,7 @@ describe("one file sent ahead", () => {
     const reply = await tool(owner, "create_upload", {
       files: [{ name: "trip.mp4", type: "video/mp4", bytes: 140 * 1024 * 1024, sha256: "0".repeat(64) }],
     });
-    expect(reply.refused).toMatch(/trip\.mp4 is \d+ bytes; this app takes files of at most 104857600/);
+    expect(reply.refused).toMatch(/trip\.mp4 is 140 MB; this app takes files up to 100 MB/);
   });
 });
 

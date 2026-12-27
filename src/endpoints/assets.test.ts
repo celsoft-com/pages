@@ -23,6 +23,12 @@ const refusal = (promise: Promise<unknown>): Promise<string | null> =>
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 const photo = () => new File(["JPEG"], "Photo.JPG", { type: "image/jpeg" });
 
+it("refuses an upload over the limit with both sizes in MB", async () => {
+  const video = new File([new Uint8Array(140 * 1024 * 1024)], "trip.mp4", { type: "video/mp4" });
+  expect(await refusal(call("upload_asset", { file: video, path: "/trip.mp4" }))).toMatch(/the file is 140 MB; this takes files up to 100 MB/);
+  expect(await call("list_assets", {})).toEqual({ assets: [] });
+});
+
 describe("list_assets", () => {
   it("lists nothing on a new site", async () => {
     expect(await call("list_assets", {})).toEqual({ assets: [] });
