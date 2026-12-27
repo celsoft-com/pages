@@ -1,6 +1,10 @@
 const HTML = "text/html";
 const SCRIPT = /^(text|application)\/(x-)?(java|ecma)script$/;
 
+// What the platform sends with every stored file, for one that never goes through app.files.response: a drafted
+// layout file is text in the database.
+export const LOCKED = { "content-security-policy": "sandbox; default-src 'none'", "x-content-type-options": "nosniff" };
+
 // The platform sends every stored file with a policy that runs nothing, shows only a short list of types and
 // downloads the rest. That breaks two things a page does with its files, so this loosens it for those, by the
 // type the file is served as:

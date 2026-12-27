@@ -1,5 +1,6 @@
 import { EndpointError, page, route } from "@celsoft/platform";
 import { z } from "zod";
+import { fileHeaders, LOCKED } from "./assets/headers";
 import { assetResponse, findAsset } from "./assets/service";
 import { hiddenFiles } from "./hidden";
 import { dropPage } from "./drop-page";
@@ -174,7 +175,11 @@ const layoutPreview = page({
       const file = files.get(path);
       // The platform sends only an HTML string out as no-store, and a browser must not keep these either.
       const headers = { "cache-control": "no-store" };
-      if (file) return new Response(file.text, { headers: { ...headers, "content-type": file.contentType } });
+      if (file) {
+        const sent = new Headers({ ...headers, ...LOCKED, "content-type": file.contentType });
+        fileHeaders(sent, path.slice(path.lastIndexOf("/") + 1));
+        return new Response(file.text, { headers: sent });
+      }
       return new Response(null, {
         status: 302,
         headers: { ...headers, location: `${target(path) ?? `/assets${encodeURI(path)}`}${new URL(request.url).search}` },

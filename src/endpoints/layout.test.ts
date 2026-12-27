@@ -154,6 +154,26 @@ describe("the preview", () => {
     expect([logo.status, logo.headers.get("location")]).toEqual([302, "/assets/root/logo.svg"]);
   });
 
+  it("sends a drafted file as it would a stored one, so a script in one never runs with the owner's session", async () => {
+    await upload("/root/clip.html", "<p>live</p>", "text/html");
+    await call("save_layout_draft", {
+      assets: [
+        { path: "/root/logo.svg", content: "<svg><script>alert(1)</script></svg>" },
+        { path: "/root/clip.html", content: "<script>alert(1)</script>" },
+        { path: "/root/worker.js", content: "postMessage(1)" },
+      ],
+    });
+    const headersOf = async (name: string) => {
+      const { headers } = await t.as(owner).fetch(`/preview-layout/assets/root/${name}`);
+      expect([headers.get("cache-control"), headers.get("x-content-type-options")]).toEqual(["no-store", "nosniff"]);
+      return ["content-type", "content-disposition", "content-security-policy"].map((header) => headers.get(header));
+    };
+    const LOCKED = "sandbox; default-src 'none'";
+    expect(await headersOf("logo.svg")).toEqual(["image/svg+xml", "attachment; filename*=UTF-8''logo.svg", LOCKED]);
+    expect(await headersOf("clip.html")).toEqual(["text/html", "inline; filename*=UTF-8''clip.html", "sandbox allow-scripts"]);
+    expect(await headersOf("worker.js")).toEqual(["text/javascript", "attachment; filename*=UTF-8''worker.js", null]);
+  });
+
   it("answers a page that is not there, and a page never published, as not found", async () => {
     await call("publish_page", { path: "/hush", content: "# Hush", draft: true });
     expect((await t.as(owner).fetch("/preview-layout/p/none")).status).toBe(404);
