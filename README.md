@@ -21,7 +21,8 @@ provides sign-in, API tokens, the MCP server, storage, the database and deploys.
 copy, add this repo as an app on your Platform Instance, which sets the site's address.
 
 Every push to the app's repo deploys the site, and every pull request on it gets a preview of its
-own at `pr-<number>.<the site's address>`. Tests run first, and a failing test stops the deploy.
+own at `pr-<number>.<the site's address>`. A deploy typechecks and builds the site but runs no tests:
+those run on GitHub, in the original repo only, on every push to main and every pull request.
 
 ## Sign in
 

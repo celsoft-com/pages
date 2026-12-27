@@ -1,0 +1,32 @@
+# The app's own tests, on every push to main and every pull request. A site's copy takes this file
+# with each update, so the job runs only in the original repo.
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.repository == 'celsoft-com/pages'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v3
+      # The mise tasks are zsh scripts, and the runner has no zsh.
+      - run: sudo apt-get update && sudo apt-get install -y zsh
+      - run: mise run install
+      - run: mise run typecheck
+      - run: mise run build
+      - run: mise run test
