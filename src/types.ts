@@ -47,6 +47,8 @@ export interface PageSummary {
 
 export interface Asset {
   key: string;
+  // Where its bytes are in app.files. Absent on a file stored before each upload got a place of its own.
+  file?: string;
   // Set only on rooted assets. Hash-keyed assets predate paths and are in no bundle.
   path?: string;
   filename: string;

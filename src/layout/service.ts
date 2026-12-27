@@ -54,7 +54,7 @@ export interface StoredPiece extends Piece {
 export const nameOf = ({ part, path }: Piece) => (path ? `the ${part} ${path}` : `the ${part}`);
 
 const digest = async (content: string | null) =>
-  content === null ? null : hashKey(new TextEncoder().encode(content).buffer as ArrayBuffer);
+  content === null ? null : hashKey(new Blob([content]));
 
 export async function readPieces(app: PagesApp, copy: Copy): Promise<StoredPiece[]> {
   const { part, path, content, base, updatedAt } = layoutPieces;
@@ -228,7 +228,7 @@ async function writeLive(app: PagesApp, { part, path }: Piece, content: string |
       path,
       filename: asset?.filename ?? path.slice(path.lastIndexOf("/") + 1),
       contentType: asset?.contentType ?? textTypeFor(path),
-      bytes: new TextEncoder().encode(content).buffer as ArrayBuffer,
+      body: new Blob([content]),
     });
     return;
   }

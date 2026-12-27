@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto";
 import { EndpointError } from "@celsoft/platform";
-import { eq, or } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { normalizeAssetPath } from "../pages/path";
 import { type PagesApp, pointsFor } from "../pages-app";
 import { assets } from "../schema";
-import { assetFile, encodeKey } from "../store";
+import { assetFile, encodeKey, newAssetFile } from "../store";
 import type { Asset } from "../types";
 
 function extensionFor(filename: string, contentType: string): string {
@@ -21,12 +22,12 @@ function extensionFor(filename: string, contentType: string): string {
   return guess[contentType] ?? "";
 }
 
-export async function hashKey(bytes: ArrayBuffer): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return [...new Uint8Array(digest)]
-    .slice(0, 16)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+// Read as it streams, since a file may be larger than a Worker's memory.
+export async function hashKey(body: Blob): Promise<string> {
+  const hash = createHash("sha256");
+  const reader = body.stream().getReader();
+  for (let read = await reader.read(); !read.done; read = await reader.read()) hash.update(read.value);
+  return hash.digest("hex").slice(0, 32);
 }
 
 export function assetKeyFor(path: string): string {
@@ -39,68 +40,154 @@ export function refuseTilde(path: string): void {
     throw new EndpointError(400, `${path} holds a ~, which an asset path cannot: it stands for / where files are stored.`);
 }
 
-// A filename is a name, never a path: an export writes it to disk, so a / or \ there could climb out.
-function refuseFilename(filename: string): void {
-  if (/[/\\\u0000-\u001f\u007f]/.test(filename) || filename === "." || filename === "..")
-    throw new EndpointError(400, `${JSON.stringify(filename)} is not a filename: it may hold no slash or control character.`);
+// The most one uploaded file may be, which is the platform's own ceiling.
+export const MAX_FILE = 100 * 1024 * 1024;
+
+// A file sent ahead may be named by its path, such as icons/a.png, and only the last part is its name. A
+// filename is never a path: an export writes it to disk, so a slash there could climb out.
+function filenameOf(name: string): string {
+  const filename = name.slice(name.lastIndexOf("/") + 1);
+  if (filename === "" || /[\\\u0000-\u001f\u007f]/.test(filename) || filename === "." || filename === "..")
+    throw new EndpointError(400, `${JSON.stringify(name)} is not a filename: it may hold no backslash or control character.`);
+  return filename;
 }
 
 export function assetUrlFor(asset: Asset): string {
   return `/assets/${asset.path ? asset.path.replace(/^\//, "") : asset.key}`;
 }
 
-// The only way an asset is written, transfer.ts included: the bytes first, then the row a listing
-// reads, so a listing never names bytes that were not stored.
-export async function writeAsset(app: PagesApp, asset: Asset, body: ArrayBuffer | ReadableStream): Promise<void> {
-  await app.files.put(assetFile(asset.key), body, asset.contentType);
-  await app.db
-    .insert(assets)
-    .values({ key: asset.key, path: asset.path ?? null, asset })
-    .onConflictDoUpdate({ target: assets.key, set: { path: asset.path ?? null, asset } });
+const AT_ONCE = 4;
+
+// Runs a few at a time and starts no more once one fails. It settles before it throws, so nothing is still
+// being written when the caller cleans up.
+async function eachOf<T>(items: readonly T[], run: (item: T) => Promise<unknown>): Promise<void> {
+  const queue = items.values();
+  const failures: unknown[] = [];
+  const work = async () => {
+    for (const item of queue) {
+      if (failures.length > 0) return;
+      await run(item).catch((error) => failures.push(error));
+    }
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, work));
+  if (failures.length > 0) throw failures[0];
 }
 
-// Puts back only the row of an asset whose bytes were already gone, for a transfer's undo.
-export async function restoreAssetRow(app: PagesApp, asset: Asset): Promise<void> {
-  await app.db.insert(assets).values({ key: asset.key, path: asset.path ?? null, asset }).onConflictDoNothing();
+// Where a row's bytes are, as assetFile works it out.
+const PLACE = sql<string>`coalesce(${assets.asset}->>'file', 'assets/' || ${assets.key})`;
+
+// Points these rows at their bytes, all of them in one transaction, and answers the rows as they now are and
+// the ones they replaced. A replaced file keeps its date, which says whether a page never published hides it;
+// see hidden.ts. A move names the rows it takes over from, and one that has changed since is refused: its
+// bytes may already be gone. The lock makes that hold, and keeps two batches from each half-replacing the other.
+export async function pointRows(app: PagesApp, next: readonly Asset[], from: readonly Asset[] = []) {
+  return app.db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('assets', 0))`);
+    const rowsOf = async (keys: string[]) =>
+      (await tx.select({ asset: assets.asset }).from(assets).where(inArray(assets.key, keys))).map((row) => row.asset);
+    if (from.length > 0) {
+      const now = new Map((await rowsOf(from.map((asset) => asset.key))).map((asset) => [asset.key, assetFile(asset)]));
+      const changed = from.find((asset) => now.get(asset.key) !== assetFile(asset));
+      if (changed) throw new EndpointError(409, `${changed.path ?? changed.key} changed meanwhile. Try again.`);
+    }
+    const replaced = await rowsOf(next.map((asset) => asset.key));
+    const dates = new Map(replaced.map((asset) => [asset.key, asset.createdAt]));
+    const live = next.map((asset) => ({ ...asset, createdAt: dates.get(asset.key) ?? asset.createdAt }));
+    await tx
+      .insert(assets)
+      .values(live.map((asset) => ({ key: asset.key, path: asset.path ?? null, asset })))
+      .onConflictDoUpdate({ target: assets.key, set: { path: sql`excluded.path`, asset: sql`excluded.asset` } });
+    return { live, replaced };
+  });
+}
+
+// Deletes bytes no row names. The write that left them has already gone through or been undone, so a failure
+// here is only logged: it costs storage, and nobody can reach what stays.
+export async function dropUnused(app: PagesApp, files: readonly string[]): Promise<void> {
+  if (files.length === 0) return;
+  try {
+    const rows = await app.db.select({ file: PLACE }).from(assets).where(inArray(PLACE, [...files]));
+    const used = new Set(rows.map((row) => row.file));
+    await eachOf(files.filter((file) => !used.has(file)), (file) => app.files.delete(file));
+  } catch (error) {
+    console.error("deleting unused files failed", error);
+  }
+}
+
+// The only way uploaded bytes are written. They are all stored first, where nothing is served from, then every
+// row switches at once, so nobody is served some of the new files beside some of the old, and a failure
+// changes nothing.
+async function writeAssets(app: PagesApp, writes: { asset: Asset; body: Blob }[]): Promise<Asset[]> {
+  const stored = writes.map(({ asset, body }) => ({ asset: { ...asset, file: newAssetFile() }, body }));
+  try {
+    await eachOf(stored, ({ asset, body }) => app.files.put(assetFile(asset), body, asset.contentType));
+    const { live, replaced } = await pointRows(app, stored.map(({ asset }) => asset));
+    // Kept pages are emptied once the endpoint answers, so nothing holds it up after the switch.
+    app.waitUntil(dropUnused(app, replaced.map(assetFile)));
+    return live;
+  } catch (error) {
+    await dropUnused(app, stored.map(({ asset }) => assetFile(asset)));
+    throw error;
+  }
+}
+
+// A second copy of a file's bytes, for a row of its own; null when they are gone.
+export async function copyBytes(app: PagesApp, asset: Asset): Promise<string | null> {
+  const body = await assetBody(app, asset);
+  if (!body) return null;
+  const copy = { ...asset, file: newAssetFile() };
+  await app.files.put(assetFile(copy), body, asset.contentType);
+  return copy.file;
+}
+
+export async function hasBytes(app: PagesApp, asset: Asset): Promise<boolean> {
+  const body = await assetBody(app, asset);
+  await body?.cancel();
+  return body !== null;
+}
+
+// Takes away the row alone, and only while it still names the same bytes: a file uploaded over it since stays.
+export async function removeRow(app: PagesApp, asset: Asset): Promise<void> {
+  await app.db.delete(assets).where(and(eq(assets.key, asset.key), eq(PLACE, assetFile(asset))));
 }
 
 export async function removeAsset(app: PagesApp, key: string): Promise<void> {
-  await app.files.delete(assetFile(key));
-  await app.db.delete(assets).where(eq(assets.key, key));
+  const asset = await getAsset(app, key);
+  if (!asset) return;
+  await removeRow(app, asset);
+  await dropUnused(app, [assetFile(asset)]);
 }
 
-export async function putAsset(
-  app: PagesApp,
-  input: {
-    filename: string;
-    contentType: string;
-    bytes: ArrayBuffer;
-    path?: string;
-  },
-): Promise<Asset> {
-  const rooted = input.path === undefined ? null : normalizeAssetPath(input.path);
-  if (rooted === "/") throw new EndpointError(400, "path must name a file, for example /gallery/images/photo.jpg");
-  if (rooted) refuseTilde(rooted);
-  refuseFilename(input.filename);
+export interface NewFile {
+  filename: string;
+  contentType: string;
+  body: Blob;
+  path?: string;
+}
 
-  const key = rooted
-    ? assetKeyFor(rooted)
-    : `${await hashKey(input.bytes)}${extensionFor(input.filename, input.contentType)}`;
-  // A file with no path is served at /assets/<key>, so it is written under the gate that address is read
-  // through, as a file with a path is under its own path's.
-  if (!rooted) await app.access.require(pointsFor(normalizeAssetPath(key)), "write");
+// Stores files that go live together or not at all. The caller has checked write on every path given.
+export async function putAssets(app: PagesApp, files: readonly NewFile[]): Promise<Asset[]> {
+  const writes: { asset: Asset; body: Blob }[] = [];
+  for (const { path: raw, filename: name, contentType, body } of files) {
+    const path = raw === undefined ? null : normalizeAssetPath(raw);
+    if (path === "/") throw new EndpointError(400, "path must name a file, for example /gallery/images/photo.jpg");
+    if (path) refuseTilde(path);
+    const filename = filenameOf(name);
+    const key = path ? assetKeyFor(path) : `${await hashKey(body)}${extensionFor(filename, contentType)}`;
+    // A file with no path is served at /assets/<key>, so it is written under the gate that address is read
+    // through, as a file with a path is under its own path's.
+    if (!path) await app.access.require(pointsFor(normalizeAssetPath(key)), "write");
+    if (writes.some(({ asset }) => asset.key === key)) throw new EndpointError(400, `Two of these files would go to ${path ?? key}.`);
+    writes.push({
+      asset: { key, ...(path ? { path } : {}), filename, contentType, size: body.size, createdAt: Date.now() },
+      body,
+    });
+  }
+  return writeAssets(app, writes);
+}
 
-  // Replacing a file keeps its date, which says whether a page never published hides it; see hidden.ts.
-  const existing = await getAsset(app, key);
-  const asset: Asset = {
-    key,
-    ...(rooted ? { path: rooted } : {}),
-    filename: input.filename,
-    contentType: input.contentType,
-    size: input.bytes.byteLength,
-    createdAt: existing?.createdAt ?? Date.now(),
-  };
-  await writeAsset(app, asset, input.bytes);
+export async function putAsset(app: PagesApp, file: NewFile): Promise<Asset> {
+  const [asset] = await putAssets(app, [file]);
   return asset;
 }
 
@@ -109,9 +196,17 @@ export async function getAsset(app: PagesApp, key: string): Promise<Asset | null
   return row?.asset ?? null;
 }
 
-// The stored bytes as a stream, read once, for a write that copies them elsewhere.
-export async function assetBody(app: PagesApp, key: string): Promise<ReadableStream | null> {
-  return (await app.files.get(assetFile(key)))?.body ?? null;
+async function assetBody(app: PagesApp, asset: Asset): Promise<ReadableStream | null> {
+  return (await app.files.get(assetFile(asset)))?.body ?? null;
+}
+
+// Serves a file's bytes. A file replaced since its row was read is looked up once more, so replacing one
+// never gives a reader a 404 in between.
+export async function assetResponse(app: PagesApp, asset: Asset): Promise<Response> {
+  const response = await app.files.response(assetFile(asset));
+  if (response.status !== 404) return response;
+  const now = await getAsset(app, asset.key);
+  return now && assetFile(now) !== assetFile(asset) ? app.files.response(assetFile(now)) : response;
 }
 
 // A URL under /assets/ is either a legacy hash key, stored verbatim, or a rooted path. A file with a
@@ -182,7 +277,7 @@ export async function assetText(app: PagesApp, asset: Asset): Promise<string> {
       400,
       `${name} is ${asset.size} bytes and the most a tool returns is ${MAX_TEXT}. Fetch ${url} over HTTP to read it.`,
     );
-  const body = await assetBody(app, asset.key);
+  const body = await assetBody(app, asset);
   if (!body) throw new EndpointError(400, `No asset exists at ${name}`);
   try {
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await new Response(body).arrayBuffer());

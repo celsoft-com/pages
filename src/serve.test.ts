@@ -145,7 +145,7 @@ describe("/assets", () => {
       size: 6,
       createdAt: Date.now(),
     };
-    await t.files.put(assetFile(asset.key), "<svg/>", asset.contentType);
+    await t.files.put(assetFile(asset), "<svg/>", asset.contentType);
     await t.db.insert(assets).values({ key: asset.key, path: asset.path, asset });
     const response = await t.fetch("/assets/trip/map.svg");
     expect(response.status).toBe(200);

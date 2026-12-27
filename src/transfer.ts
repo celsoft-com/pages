@@ -1,13 +1,14 @@
 import { EndpointError } from "@celsoft/platform";
 import {
-  assetBody,
   assetKeyFor,
+  copyBytes,
+  dropUnused,
   getAsset,
+  hasBytes,
   listAssets,
+  pointRows,
   refuseTilde,
-  removeAsset,
-  restoreAssetRow,
-  writeAsset,
+  removeRow,
 } from "./assets/service";
 import { contains, segmentsOf } from "./bundle";
 import {
@@ -33,6 +34,7 @@ import {
   type PageMatch,
 } from "./pages/service";
 import { type PagesApp, pointsFor } from "./pages-app";
+import { assetFile } from "./store";
 import type { Asset, Collection, Page } from "./types";
 
 export type Verb = "copy" | "move" | "delete";
@@ -385,35 +387,32 @@ export async function applyTransfer(
     });
   }
 
-  // Asset bytes are staged too, the sources' and any target's they replace, because a write that
-  // has to be unwound needs them back after the stored copy is gone.
-  const staged = new Map<string, ArrayBuffer>();
-  const stage = async (key: string): Promise<boolean> => {
-    const body = await assetBody(app, key);
-    if (body) staged.set(key, await new Response(body).arrayBuffer());
-    return body !== null;
-  };
-  const rewrite = (asset: Asset, bytesOf: string) => writeAsset(app, asset, staged.get(bytesOf)!);
-
-  for (const asset of sources.assets) {
-    if (!(await stage(asset.key)) && targets.has(`asset${asset.path}`))
-      throw new EndpointError(400, `Asset ${asset.path} disappeared before the ${transfer.verb} began.`);
+  // A row says where a file's bytes are, so a move only points the new row at them, and a copy stores a second
+  // copy before any row changes. Bytes nothing names any more go last, once the transfer has held or been undone.
+  const touched: string[] = [];
+  const stage = async (asset: Asset) => {
+    touched.push(assetFile(asset));
     const target = targets.get(`asset${asset.path}`);
-    if (target === undefined) continue;
+    if (target === undefined) return;
+    const file = move ? ((await hasBytes(app, asset)) ? assetFile(asset) : null) : await copyBytes(app, asset);
+    if (file === null)
+      throw new EndpointError(400, `Asset ${asset.path} disappeared before the ${transfer.verb} began.`);
+    touched.push(file);
     const key = assetKeyFor(target);
     const prior = await getAsset(app, key);
-    if (prior) await stage(prior.key);
-    const next: Asset = {
-      ...asset,
-      key,
-      path: target,
-      createdAt: prior?.createdAt ?? (move ? asset.createdAt : now),
-    };
+    if (prior) touched.push(assetFile(prior));
+    const next: Asset = { ...asset, key, file, path: target, createdAt: move ? asset.createdAt : now };
     mark(transfer, "asset", asset.path ?? `/${asset.key}`, prior !== null);
     writes.push({
-      run: () => rewrite(next, asset.key),
-      undo: () => (prior ? rewrite(prior, prior.key) : removeAsset(app, key)),
+      run: () => pointRows(app, [next], move ? [asset] : []),
+      undo: () => (prior ? pointRows(app, [prior]) : removeRow(app, next)),
     });
+  };
+  try {
+    for (const asset of sources.assets) await stage(asset);
+  } catch (error) {
+    await dropUnused(app, touched);
+    throw error;
   }
 
   if (transfer.verb !== "copy") {
@@ -429,10 +428,8 @@ export async function applyTransfer(
       });
     for (const asset of sources.assets)
       writes.push({
-        run: () => removeAsset(app, asset.key),
-        // A row whose bytes are already gone has nothing to put back but the row, and skipping it would
-        // leave a listing that names a file nothing serves, with no way to remove it.
-        undo: () => (staged.has(asset.key) ? rewrite(asset, asset.key) : restoreAssetRow(app, asset)),
+        run: () => removeRow(app, asset),
+        undo: () => pointRows(app, [asset]),
       });
   }
 
@@ -449,10 +446,12 @@ export async function applyTransfer(
       } catch {
         // one failed rollback step must not strand the rest
       }
+    await dropUnused(app, touched);
     const reason = error instanceof Error ? error.message : String(error);
     throw new EndpointError(400, `The ${transfer.verb} failed partway and was rolled back: ${reason}`);
   }
 
+  await dropUnused(app, touched);
   return { ...transfer, applied: true };
 }
 

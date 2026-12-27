@@ -174,7 +174,7 @@ describe("an asset's ~ key", () => {
       size: 1,
       createdAt: Date.now(),
     };
-    await t.files.put(assetFile(asset.key), "a", asset.contentType);
+    await t.files.put(assetFile(asset), "a", asset.contentType);
     await t.db.insert(assets).values({ key: asset.key, path: asset.path, asset });
     expect(await (await t.fetch("/assets/old~dir/a.txt")).text()).toBe("a");
     const { link } = await call("share_path", { path: "/old~dir", label: "Dana" });

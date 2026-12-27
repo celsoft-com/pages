@@ -1,6 +1,6 @@
 import { endpoint, EndpointError, upload } from "@celsoft/platform";
 import { z } from "zod";
-import { assetText, assetUrlFor, findAsset, listAssets, putAsset } from "../assets/service";
+import { assetText, assetUrlFor, findAsset, listAssets, MAX_FILE, putAssets } from "../assets/service";
 import { hiddenFiles, withoutHidden } from "../hidden";
 import { normalizeAssetPath } from "../pages/path";
 import { sliceText } from "../pages/service";
@@ -11,6 +11,33 @@ import { atPath, BUNDLES, CONTENT_IS_DATA, FILE_PREVIEW_URL, previewAssetUrl, si
 
 const previewOfHidden = (app: PagesApp, asset: Asset, hidden: ReadonlyMap<string, string>) =>
   asset.path && hidden.has(asset.path) ? { preview_url: previewAssetUrl(app, asset.path) } : {};
+
+const STORED = z.object({
+  url: z.string().describe("Fetch this over HTTP to read the bytes back. get_asset returns only text."),
+  preview_url: FILE_PREVIEW_URL,
+  path: z.string().nullable().describe("Null when it was stored under a hash of its bytes instead"),
+  filename: z.string(),
+  content_type: z.string(),
+  bytes: z.number(),
+});
+
+const endingOf = (name: string) => /\.[^./]+$/.exec(name.toLowerCase())?.[0] ?? "";
+
+// Files sent ahead are only ids in the call, so a list out of order would put one file's bytes at another's
+// path with nothing to show for it. Their endings catch the worst of that.
+function pairUp(files: File[], paths: string[] | undefined): { file: File; path: string }[] {
+  if (paths?.length !== files.length)
+    throw new EndpointError(400, `paths must name where each file goes: ${files.length} sent, ${paths?.length ?? 0} named.`);
+  return files.map((file, i) => {
+    const path = normalizeAssetPath(paths[i]);
+    if (endingOf(file.name) !== endingOf(path))
+      throw new EndpointError(
+        400,
+        `${file.name} cannot go to ${path}: they end differently. Check that paths are in the order of files; nothing was stored.`,
+      );
+    return { file, path: paths[i] };
+  });
+}
 
 export const assetEndpoints = {
   list_assets: endpoint(
@@ -115,22 +142,35 @@ export const assetEndpoints = {
       method: "POST",
       path: "/api/v1/upload_asset",
       description:
-        "Store an image or file and return its URL for use on any page. Pass path to file it into a bundle; " +
-        "without one it is stored under a hash of its bytes, which keeps working forever but sits in no bundle and " +
-        "under no private path, so anyone can read it: give a file for a private page a path inside that page's. " +
-        "A file under a page never published is hidden with it until it is published, except in /root, which holds " +
-        "the whole site's files. " +
-        "An image uploaded to /root/favicon.ico, .svg, .png, .webp or .jpg becomes the site icon, served at " +
-        "/favicon.ico. Over the API the file goes as multipart form data; an AI client sends it as base64. " +
-        "The size ceiling is the host's, so there is no larger door and no way to send a file in pieces: " +
-        "something bigger has to be made smaller first. " +
+        "Store images, video, audio or any other files, up to 100 MB each, and return their URLs for use on any page. " +
+        "One file goes as file, with its path. Several go as files, with paths naming where each goes in the same " +
+        "order: they go live together, or none does if any is refused, so publish files that depend on each other, " +
+        "such as audio and the JSON naming it, in one call. " +
+        "HOW TO SEND A FILE: write only a small one, up to about 10 KB, as base64. For anything larger, or many files, " +
+        "call create_upload with each file's name, type, size and SHA-256, send each to its URL from your shell " +
+        "with curl -T, and pass { upload } here with the id it gave. With no shell, or when the shell cannot reach this site, " +
+        "call create_drop_link and give the user the link: they add the files in their browser and you publish them. " +
+        "THE USER: they need not know any of this, so never mention upload ids, URLs to send to, hashes or commands. " +
+        "Once the files are live, give them the link of the page that shows them. When one is refused, say why in plain " +
+        "words and what would fix it, such as: that video is 140 MB and the most this site takes is 100 MB, so it " +
+        "needs a smaller export. Never shrink or crop a file unasked. " +
+        "WHERE FILES GO: a path files it into a bundle. " +
+        "A file sent without one is stored under a hash of its bytes, which keeps working forever but sits in no " +
+        "bundle and under no private path, so anyone can read it: give a file for a private page a path inside that " +
+        "page's. A file under a page never published is hidden with it until it is published, except in /root, which " +
+        "holds the whole site's files. An image uploaded to /root/favicon.ico, .svg, .png, .webp or .jpg becomes the " +
+        "site icon, served at /favicon.ico. " +
         BUNDLES,
+      // One point is checked here, and every path in the handler, before anything is stored.
       access: {
-        point: ({ path }: { path?: string }) => (path === undefined ? [SITE_POINT] : pointsFor(normalizeAssetPath(path))),
+        point: ({ path, paths }: { path?: string; paths?: string[] }) => {
+          const first = path ?? paths?.[0];
+          return first === undefined ? [SITE_POINT] : pointsFor(normalizeAssetPath(first));
+        },
         level: "write",
       },
       input: z.object({
-        file: upload().describe("The file; its name and type are kept"),
+        file: upload({ maxBytes: MAX_FILE }).optional().describe("One file; its name and type are kept"),
         path: z
           .string()
           .optional()
@@ -138,31 +178,50 @@ export const assetEndpoints = {
             "Where to file it, for example /gallery/images/photo.jpg. It is served at /assets plus that path, " +
               "and sits in the bundle that path names.",
           ),
+        files: z
+          .array(upload({ maxBytes: MAX_FILE }))
+          .min(1)
+          .max(200)
+          .optional()
+          .describe("Several files that go live together, instead of file"),
+        paths: z
+          .array(z.string())
+          .max(200)
+          .optional()
+          .describe(
+            "With files: the path of each, in the same order, for example /trip/media/arrival.mp4. Each must end as " +
+              "its file's own name does, in .mp4 here, so a list out of order is refused.",
+          ),
       }),
-      output: z.object({
-        url: z.string().describe("Fetch this over HTTP to read the bytes back. get_asset returns only text."),
-        preview_url: FILE_PREVIEW_URL,
-        path: z.string().nullable().describe("Null when it was stored under a hash of its bytes instead"),
-        filename: z.string(),
-        content_type: z.string(),
-        bytes: z.number(),
-      }),
+      output: z.union([STORED, z.object({ files: z.array(STORED).describe("Each file, in the order sent") })]),
     },
-    async ({ file, path }, app) => {
-      const asset = await putAsset(app, {
-        filename: file.name,
-        contentType: file.type || "application/octet-stream",
-        bytes: await file.arrayBuffer(),
-        path,
-      });
-      return {
+    async ({ file, path, files, paths }, app) => {
+      if ((file === undefined) === (files === undefined))
+        throw new EndpointError(400, "Send one file as file, or several as files.");
+      const sent = file ? [{ file, path }] : pairUp(files!, paths);
+      const placed = sent.flatMap((one) => (one.path === undefined ? [] : [normalizeAssetPath(one.path)]));
+      const writable = new Set(await allowed(app, placed, (to) => to, "write"));
+      const refused = placed.find((to) => !writable.has(to));
+      if (refused) throw new EndpointError(404, `You cannot put a file at ${refused}, so nothing was stored.`);
+      const stored = await putAssets(
+        app,
+        sent.map((one) => ({
+          filename: one.file.name,
+          contentType: one.file.type || "application/octet-stream",
+          body: one.file,
+          path: one.path,
+        })),
+      );
+      const hidden = await hiddenFiles(app, stored);
+      const results = stored.map((asset) => ({
         url: `${app.env.APP_URL}${assetUrlFor(asset)}`,
-        ...previewOfHidden(app, asset, await hiddenFiles(app, [asset])),
+        ...previewOfHidden(app, asset, hidden),
         path: asset.path ?? null,
         filename: asset.filename,
         content_type: asset.contentType,
         bytes: asset.size,
-      };
+      }));
+      return file ? results[0] : { files: results };
     },
   ),
 };

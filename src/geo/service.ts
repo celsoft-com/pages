@@ -198,7 +198,7 @@ export async function routeToAsset(
   const asset = await putAsset(app, {
     filename: path.split("/").pop() || "route.geojson",
     contentType: "application/geo+json",
-    bytes: bytes.buffer as ArrayBuffer,
+    body: new Blob([bytes]),
     path,
   });
 

@@ -79,8 +79,13 @@ describe("upload_asset", () => {
     expect((await call("list_assets", {})).assets).toEqual([]);
   });
 
-  it("refuses a filename holding a slash or a control character", async () => {
-    for (const name of ["a/../../../../.zshenv", "a\\b.jpg", "a\nb.jpg", ".."])
+  it("keeps only the last part of a filename that is a path", async () => {
+    const file = new File(["x"], "a/../../icons/play.svg", { type: "image/svg+xml" });
+    expect(await call("upload_asset", { file, path: "/play.svg" })).toMatchObject({ filename: "play.svg", path: "/play.svg" });
+  });
+
+  it("refuses a filename holding a backslash or a control character, or naming a folder", async () => {
+    for (const name of ["a\\b.jpg", "a\nb.jpg", "..", "a/..", "a/"])
       await expect(call("upload_asset", { file: new File(["x"], name, { type: "text/plain" }) })).rejects.toMatchObject({
         status: 400,
       });

@@ -1,6 +1,6 @@
 import { EndpointError, page, route } from "@celsoft/platform";
 import { z } from "zod";
-import { findAsset } from "./assets/service";
+import { assetResponse, findAsset } from "./assets/service";
 import { hiddenFiles } from "./hidden";
 import { docsPage, referencePage } from "./docs/pages";
 import { favicon } from "./favicon";
@@ -17,7 +17,6 @@ import { loadChrome } from "./render/chrome";
 import { renderMarkdown } from "./render/markdown";
 import { expandFences, templateInput } from "./render/template";
 import { layout } from "./render/theme";
-import { assetFile } from "./store";
 import type { Kind } from "./transfer";
 import type { LayoutView, Page } from "./types";
 
@@ -110,7 +109,7 @@ const assets = page({
       const asset = await findAsset(app, raw);
       if (!asset || (await hiddenFiles(app, [asset])).size > 0)
         return movedOrMissing(app, "asset", normalizeAssetPath(raw), `/assets/${raw}`);
-      return app.files.response(assetFile(asset.key));
+      return assetResponse(app, asset);
     }),
   },
 });
@@ -122,7 +121,7 @@ const previewAssets = page({
     "/*path": route({ params: REST, access: at(normalizeAssetPath, "write") }, async ({ path: raw }, app) => {
       const asset = await findAsset(app, raw);
       if (!asset) throw notFound(`${PREVIEW_ASSETS}/${raw}`);
-      const response = await app.files.response(assetFile(asset.key));
+      const response = await assetResponse(app, asset);
       response.headers.set("cache-control", "no-store");
       return response;
     }),

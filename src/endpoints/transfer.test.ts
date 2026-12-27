@@ -1,7 +1,8 @@
-import { assetKeyFor } from "../assets/service";
-import { assetFile } from "../store";
 import { testApp } from "@celsoft/platform/testing";
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { assets } from "../schema";
+import { assetFile } from "../store";
 import app from "../worker";
 
 let t: Awaited<ReturnType<typeof testApp>>;
@@ -230,7 +231,8 @@ describe("privacy_changes", () => {
 describe("an asset whose bytes are gone", () => {
   it("can still be deleted, so its listing row does not outlive it", async () => {
     await call("upload_asset", { path: "/gone/a.txt", file: new File(["a"], "a.txt", { type: "text/plain" }) });
-    await t.files.delete(assetFile(assetKeyFor("/gone/a.txt")));
+    const [row] = await t.db.select().from(assets).where(eq(assets.path, "/gone/a.txt"));
+    await t.files.delete(assetFile(row.asset));
     expect((await call("delete_asset", { path: "/gone/a.txt" })).applied).toBe(true);
     expect((await call("list_assets", {})).assets).toEqual([]);
   });
