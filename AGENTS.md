@@ -282,6 +282,9 @@ schema, `invalidates: "all"` and the `site` access point.
   reads: a working copy (`get_page` with `draft`, and `has_draft`, which is false to a reader, as `/preview` is a
   404), `get_instructions`, `check_links` and `list_redirects` name private and unpublished work, and `geocode`
   calls out on the site's account. A new site-level tool that returns paths owes the same filter.
+  A bundle verb is gated only at the bundle's own path, so `gather` in [transfer.ts](src/transfer.ts) takes just the
+  sources the caller holds the verb's level on, and the rest stay put. Nothing in the reply says so: `rest_of_bundle`,
+  `breaks`, `pages_to_update` and `privacy_changes` leave out what the caller could not open.
 - **Bytes leave by HTTP, and only text through a tool.** A tool result is text in the calling agent's context, so
   a binary asset never comes back that way: `/assets/<path>` is the only way to read one, and `list_assets` hands
   out the URLs. `get_asset` returns a text file, because a client with no HTTP of its own, such as a Claude

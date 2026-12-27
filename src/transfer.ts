@@ -1,4 +1,4 @@
-import { EndpointError } from "@celsoft/platform";
+import { EndpointError, type Level } from "@celsoft/platform";
 import {
   assetKeyFor,
   copyBytes,
@@ -19,7 +19,7 @@ import {
   removeCollectionFile,
   writeCollectionFile,
 } from "./data/service";
-import { hiddenBy, hiderOf, type PageStates, pageStates, servedBeforeAt } from "./hidden";
+import { hiddenBy, hiderOf, type PageStates, pageStates, servedBeforeAt, withoutHidden } from "./hidden";
 import { ROOT_IS_NOT_A_BUNDLE, bundleContents, referencesInto, type BrokenReference } from "./inventory";
 import { normalizeAssetPath, normalizePath } from "./pages/path";
 import { allowed, privatePaths, scopeOf } from "./privacy";
@@ -38,6 +38,8 @@ import { assetFile } from "./store";
 import type { Asset, Collection, Page } from "./types";
 
 export type Verb = "copy" | "move" | "delete";
+// What a verb needs at each path it takes something from.
+export const levelOf = (verb: Verb): Level => (verb === "delete" ? "delete" : "write");
 export type Kind = "page" | "collection" | "asset";
 export type Scope = Kind | "bundle";
 // What becomes of the files a page never published was hiding when it goes and they stay.
@@ -123,24 +125,27 @@ async function gather(app: PagesApp, scope: Scope, verb: Verb, from: string): Pr
   if (from === MANIFEST_PATH)
     throw new EndpointError(400, `${MANIFEST_PATH} is the reserved collection index and is in no bundle.`);
 
+  // The gate saw the bundle's own path only. A private path below it that the caller may not open is left where
+  // it is and never mentioned, or the reply would tell them it is there.
+  const mine = async <T extends { path?: string | null }>(all: Promise<T[]>): Promise<T[]> => {
+    const under = (await all).filter((item) => item.path && item.path !== MANIFEST_PATH && contains(from, item.path));
+    return allowed(app, under, (item) => item.path!, levelOf(verb));
+  };
   const [pages, collections, assets] = await Promise.all([
-    listPagesForWriter(app),
-    listCollections(app),
-    listAssets(app),
+    mine(listPagesForWriter(app)),
+    mine(listCollections(app)),
+    mine(listAssets(app)),
   ]);
-  const inScope: Sources = { pages: [], collections: [], assets: [] };
+  const inScope: Sources = { pages: [], collections: [], assets };
 
-  for (const summary of pages)
-    if (contains(from, summary.path)) {
-      const page = await getStoredPage(app, summary.path);
-      if (page) inScope.pages.push(page);
-    }
-  for (const summary of collections)
-    if (summary.path !== MANIFEST_PATH && contains(from, summary.path)) {
-      const collection = await getCollection(app, summary.path);
-      if (collection) inScope.collections.push(collection);
-    }
-  for (const asset of assets) if (asset.path && contains(from, asset.path)) inScope.assets.push(asset);
+  for (const summary of pages) {
+    const page = await getStoredPage(app, summary.path);
+    if (page) inScope.pages.push(page);
+  }
+  for (const summary of collections) {
+    const collection = await getCollection(app, summary.path);
+    if (collection) inScope.collections.push(collection);
+  }
 
   if (inScope.pages.length + inScope.collections.length + inScope.assets.length === 0)
     throw new EndpointError(400, `Nothing is at or under ${from}.`);
@@ -259,7 +264,8 @@ export async function planTransfer(
   // A move takes the source path away, so a reference from outside the operation breaks just
   // as surely as it does on a delete. One inside is rewritten, so it does not.
   const doomed = new Set(verb === "copy" ? [] : sources.collections.map((c) => c.path));
-  const breaks = doomed.size === 0 ? [] : await referencesInto(app, doomed);
+  const breaks =
+    doomed.size === 0 ? [] : await allowed(app, await referencesInto(app, doomed), (broken) => broken.path);
 
   const resources: Resource[] = [
     ...sources.pages.map((page) => resourceFor("page", page.path, targets, { title: previewOrLive(page).title, published: page.published }),
@@ -530,22 +536,28 @@ export function stalePatterns(transfer: Transfer): RegExp[] {
 
 export async function staleReferences(app: PagesApp, transfer: Transfer): Promise<PageMatch[]> {
   if (transfer.verb === "copy") return [];
-  return findInPages(app, stalePatterns(transfer));
+  return allowed(app, await findInPages(app, stalePatterns(transfer)), (match) => match.path);
 }
 
 // A page verb takes the page and nothing else. The rest of its bundle stays exactly where it
 // is, and saying so is the difference between a visible effect and a silent one.
-export async function restOfBundle(app: PagesApp, transfer: Transfer): Promise<{ kind: string; path: string }[]> {
+export async function restOfBundle(
+  app: PagesApp,
+  transfer: Transfer,
+  hiddenNow: ReadonlyMap<string, string>,
+): Promise<{ kind: string; path: string }[]> {
   if (transfer.scope !== "page") return [];
   // / is not a bundle, so a page stored there has no rest of a bundle: it would be the site.
   if (transfer.from === "/") return [];
   const contents = await bundleContents(app, transfer.from);
   const taken = new Set(transfer.resources.flatMap((r) => (r.to === null ? [r.from] : [r.from, r.to])));
-  return [
+  const assets = await withoutHidden(app, contents.assets, (a) => a.path, hiddenNow);
+  const rest = [
     ...contents.pages.map((p) => ({ kind: "page", path: p.path })),
     ...contents.collections.map((c) => ({ kind: "collection", path: c.path })),
-    ...contents.assets.map((a) => ({ kind: "asset", path: a.path! })),
+    ...assets.map((a) => ({ kind: "asset", path: a.path! })),
   ].filter((entry) => !taken.has(entry.path));
+  return allowed(app, rest, (entry) => entry.path);
 }
 
 // Moving or copying a resource across the edge of a private path opens it or closes it, and so does moving a
@@ -568,9 +580,11 @@ export async function privacyChanges(
   const touched = new Set(
     transfer.resources.flatMap((r) => (r.kind === "asset" ? [r.to, ...(transfer.verb === "copy" ? [] : [r.from])] : [])),
   );
-  const flipped = [...new Set([...hiddenThen.keys(), ...hiddenNow.keys()])].filter(
+  const changed = [...new Set([...hiddenThen.keys(), ...hiddenNow.keys()])].filter(
     (path) => !touched.has(path) && hiddenThen.has(path) !== hiddenNow.has(path) && scopeOf(privates, path) === null,
   );
+  // privates holds only the private paths this caller can see, so a file behind another is caught here.
+  const flipped = await allowed(app, changed, (path) => path, "write");
   const stayed = flipped.map((path) => ({
     kind: "asset",
     path,

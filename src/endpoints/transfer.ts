@@ -8,6 +8,7 @@ import { leaveRedirects } from "../redirects";
 import {
   type HiddenFiles,
   type Kind,
+  levelOf,
   normalizeFor,
   privacyChanges,
   restOfBundle,
@@ -136,7 +137,7 @@ async function transferResult(
   const { left: redirects, withheld } = await leaveRedirects(app, transfer, hiddenThen, hiddenNow);
   const [stale, rest, privacy] = await Promise.all([
     staleReferences(app, transfer),
-    restOfBundle(app, transfer),
+    restOfBundle(app, transfer, hiddenNow),
     privacyChanges(app, transfer, hiddenThen, hiddenNow),
   ]);
   const notes: string[] = [];
@@ -222,7 +223,7 @@ function transferEndpoint(scope: Scope, verb: Verb, spec: { what: string; lead: 
       access: {
         point: (input: { path?: string; from?: string }) =>
           pointsFor(normalizeFor(scope, input.path ?? input.from ?? "")),
-        level: verb === "delete" ? "delete" : "write",
+        level: levelOf(verb),
       },
       input: z.object({
         ...(verb === "delete"

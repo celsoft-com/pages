@@ -1,5 +1,5 @@
 import { testApp } from "@celsoft/platform/testing";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { assets } from "../schema";
 import { assetFile } from "../store";
@@ -225,6 +225,98 @@ describe("privacy_changes", () => {
     expect(await call("move_page", { from: "/trip/day1", to: "/trip/day-one" })).not.toHaveProperty(
       "privacy_changes",
     );
+  });
+});
+
+describe("a private path the caller cannot open, inside what they transfer", () => {
+  type Call = (name: string, input?: Record<string, unknown>) => Promise<any>;
+  let write: Call;
+
+  // Someone who may write and delete across the site but was given nothing on a path the owner closed.
+  async function siteWriter() {
+    const writer = await t.signUp("writer@example.com");
+    await t.db.execute(sql`insert into access_grant (point_id, user_id, level) values ('site', ${writer.id}::uuid, 4)`);
+    return t.as(writer);
+  }
+
+  const file = (path: string) =>
+    call("upload_asset", { path, file: new File(["a"], "a.txt", { type: "text/plain" }) });
+
+  // Every private thing names something that goes, so each is a name the reply could let slip.
+  async function closedInside(trip: Record<string, unknown> = {}) {
+    await call("publish_page", { path: "/trip", content: "# Trip", ...trip });
+    await call("put_item", { path: "/trip/kinds", id: "museum", fields: { name: "Museum" } });
+    await file("/trip/map.txt");
+    await call("publish_page", { path: "/trip/kept", content: "[trip](/p/trip) /data/trip/kinds.json" });
+    await call("put_item", { path: "/trip/kept/stops", id: "louvre", fields: { kind: "museum" } });
+    await call("set_collection_refs", { path: "/trip/kept/stops", refs: { kind: "/trip/kinds" } });
+    await file("/trip/kept/a.txt");
+    await call("set_privacy", { path: "/trip/kept", private: true });
+    const writer = await siteWriter();
+    write = (name, input = {}) => writer.call(name, input) as Promise<any>;
+  }
+
+  const paths = async (path: string) => {
+    const held = await call("list_bundle", { path });
+    return [...held.pages, ...held.collections, ...held.assets].map((entry: { path: string }) => entry.path);
+  };
+  const KEPT = ["/trip/kept", "/trip/kept/stops", "/trip/kept/a.txt"];
+  const status = async (url: string) => (await t.fetch(url, { redirect: "manual" })).status;
+
+  it.each([
+    ["copy_bundle", { from: "/trip", to: "/copy" }],
+    ["move_bundle", { from: "/trip", to: "/copy" }],
+    ["delete_bundle", { path: "/trip" }],
+  ])("is left where it is and never named by %s", async (verb, input) => {
+    await closedInside();
+    expect(JSON.stringify(await write(verb, input))).not.toContain("kept");
+    const done = await write(verb, { ...input, confirm: true });
+    expect(done.applied).toBe(true);
+    expect(done.resources).toHaveLength(3);
+    expect(JSON.stringify(done)).not.toContain("kept");
+    const stayed = verb === "copy_bundle" ? ["/trip", "/trip/kinds", "/trip/map.txt", ...KEPT] : KEPT;
+    expect((await paths("/trip")).sort()).toEqual([...stayed].sort());
+    if (verb !== "delete_bundle") expect(await paths("/copy")).toEqual(["/copy", "/copy/kinds", "/copy/map.txt"]);
+    expect(await status("/p/copy/kept")).toBe(404);
+    expect(await status("/data/copy/kept/stops.json")).toBe(404);
+    expect(await status("/assets/copy/kept/a.txt")).toBe(404);
+  });
+
+  it.each([
+    ["copy_page", { from: "/trip", to: "/copy" }],
+    ["move_page", { from: "/trip", to: "/copy" }],
+    ["delete_page", { path: "/trip" }],
+  ])("is not named in rest_of_bundle by %s", async (verb, input) => {
+    await closedInside();
+    const done = await write(verb, input);
+    expect(done.rest_of_bundle).toEqual([
+      { kind: "collection", path: "/trip/kinds" },
+      { kind: "asset", path: "/trip/map.txt" },
+    ]);
+    expect(JSON.stringify(done)).not.toContain("kept");
+    expect(await paths("/trip")).toEqual(expect.arrayContaining(KEPT));
+  });
+
+  it("is not named when the never-published page above it goes", async () => {
+    await closedInside({ draft: true });
+    await call("delete_page", { path: "/trip/kept" });
+    const done = await write("move_bundle", { from: "/trip", to: "/copy", confirm: true });
+    expect(done.resources).toHaveLength(3);
+    expect(JSON.stringify(done)).not.toContain("kept");
+  });
+
+  it("answers a bundle holding nothing else as one that is empty", async () => {
+    await closedInside();
+    await write("delete_bundle", { path: "/trip", confirm: true });
+    expect(await refusal(write("delete_bundle", { path: "/trip", confirm: true }))).toBe(
+      "400 Nothing is at or under /trip.",
+    );
+    expect(await paths("/trip")).toEqual(KEPT);
+  });
+
+  it("goes with the bundle when the owner transfers it", async () => {
+    await closedInside();
+    expect((await call("move_bundle", { from: "/trip", to: "/copy", confirm: true })).resources).toHaveLength(6);
   });
 });
 
