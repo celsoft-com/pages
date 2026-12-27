@@ -7,6 +7,7 @@ import { assets } from "../schema";
 import { size, sizeOver } from "../size";
 import { assetFile, encodeKey, newAssetFile } from "../store";
 import type { Asset } from "../types";
+import { fileHeaders } from "./headers";
 
 function extensionFor(filename: string, contentType: string): string {
   const dot = filename.lastIndexOf(".");
@@ -201,23 +202,21 @@ async function assetBody(app: PagesApp, asset: Asset): Promise<ReadableStream | 
   return (await app.files.get(assetFile(asset)))?.body ?? null;
 }
 
-// The platform decides what is shown and what is downloaded, and names it after where it is stored, which here
-// is only an id: this gives it the name it was uploaded with.
-async function namedResponse(app: PagesApp, asset: Asset): Promise<Response> {
+async function served(app: PagesApp, asset: Asset, type?: string): Promise<Response> {
   const response = await app.files.response(assetFile(asset));
-  const how = response.headers.get("content-disposition")?.split(";", 1)[0];
-  const name = encodeURIComponent(asset.filename).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
-  if (how) response.headers.set("content-disposition", `${how}; filename*=UTF-8''${name}`);
+  if (response.status === 404) return response;
+  if (type) response.headers.set("content-type", type);
+  fileHeaders(response.headers, asset.filename);
   return response;
 }
 
-// Serves a file's bytes. A file replaced since its row was read is looked up once more, so replacing one
-// never gives a reader a 404 in between.
-export async function assetResponse(app: PagesApp, asset: Asset): Promise<Response> {
-  const response = await namedResponse(app, asset);
+// Serves a file's bytes, as the type it was uploaded with unless another is given. A file replaced since its row
+// was read is looked up once more, so replacing one never gives a reader a 404 in between.
+export async function assetResponse(app: PagesApp, asset: Asset, type?: string): Promise<Response> {
+  const response = await served(app, asset, type);
   if (response.status !== 404) return response;
   const now = await getAsset(app, asset.key);
-  return now && assetFile(now) !== assetFile(asset) ? namedResponse(app, now) : response;
+  return now && assetFile(now) !== assetFile(asset) ? served(app, now, type) : response;
 }
 
 // A URL under /assets/ is either a legacy hash key, stored verbatim, or a rooted path. A file with a

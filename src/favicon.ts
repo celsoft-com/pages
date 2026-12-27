@@ -27,11 +27,6 @@ const defaultBytes = () => Uint8Array.from(atob(DEFAULT_FAVICON.base64), (c) => 
 export async function favicon(app: PagesApp): Promise<Response> {
   const rows = await app.db.select({ asset: assets.asset }).from(assets).where(inArray(assets.key, KEYS));
   const found = KEYS.flatMap((key) => rows.filter((row) => row.asset.key === key))[0];
-  if (found) {
-    const response = await assetResponse(app, found.asset);
-    response.headers.set("content-type", TYPES[FAVICON_NAMES[KEYS.indexOf(found.asset.key)]]);
-    response.headers.set("x-content-type-options", "nosniff");
-    return response;
-  }
+  if (found) return assetResponse(app, found.asset, TYPES[FAVICON_NAMES[KEYS.indexOf(found.asset.key)]]);
   return new Response(defaultBytes(), { headers: { "content-type": DEFAULT_FAVICON.contentType } });
 }

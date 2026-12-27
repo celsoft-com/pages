@@ -161,8 +161,10 @@ export const assetEndpoints = {
         "holds the whole site's files. An image uploaded to /root/favicon.ico, .svg, .png, .webp or .jpg becomes the " +
         "site icon, served at /favicon.ico. " +
         "OPENED ON ITS OWN: a photo, a video, audio, plain text or JSON shows in the browser, and any other file, such as " +
-        "HTML, SVG, XML or PDF, downloads, in a frame too. A page still uses an SVG in an img tag, a stylesheet or a " +
-        "script. To show HTML, publish it with publish_page. " +
+        "SVG, XML or PDF, downloads, in a frame too. A page still uses an SVG in an img tag, a stylesheet, a script or a " +
+        "worker. An HTML file opens, so a page can show it in an iframe, but cut off from the site: it has no sign-in, " +
+        "cookies or storage, and the two reach each other only with postMessage. HTML that is a page of the site goes " +
+        "through publish_page. " +
         BUNDLES,
       // One point is checked here, and every path in the handler, before anything is stored.
       access: {

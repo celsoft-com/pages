@@ -25,12 +25,22 @@ with the URL can read one. Prefer a path, and for a file a private page shows, a
 
 ## Opening a file on its own
 
-A photo, a video, audio, plain text and JSON open in the browser. Every other file downloads under the name it
-was uploaded with, HTML, SVG, XML and PDF among them, and showing one in a frame downloads it too. A file can
-hold a script, and one opened as a page of your site could act as whoever is signed in.
+A photo, a video, audio, plain text, JSON and HTML open in the browser. Every other file downloads under the
+name it was uploaded with, SVG, XML and PDF among them, and showing one in a frame downloads it too. A file
+can hold a script, and one opened as part of your site could act as whoever is signed in.
 
-A page uses files as before: an SVG in an image, a stylesheet, a script, a font. To show HTML, publish it as
-a [page](pages.md) instead of uploading it.
+A page uses files as before: an SVG in an image, a stylesheet, a font, a script, or a script that runs as a
+worker. No file can be a service worker.
+
+An HTML file, such as a small player or a game, can be shown in a frame on a page. It runs cut off from your
+site:
+
+- **No sign-in:** it has none of the reader's cookies, and can't act as them.
+- **No storage:** `localStorage` and the like are refused.
+- **No reaching across:** the page and the file can't touch each other, except by `postMessage`.
+- **Best in one piece:** fonts and module scripts loaded from your site are refused, so write them into the file.
+
+HTML that should be a page of your site is published as a [page](pages.md) instead.
 
 ## Files of a page that isn't published yet
 

@@ -155,23 +155,40 @@ describe("/assets", () => {
     expect((await t.fetch("/assets/trip/none.svg")).status).toBe(404);
   });
 
-  it("downloads HTML, SVG, XML and PDF under the file's own name, sandboxed, and shows a photo", async () => {
-    const disposition = async (name: string, type: string) => {
-      const file = new File(["<script>alert(1)</script>"], name, { type });
-      await call("upload_asset", { file, path: `/up/${name.toLowerCase()}` });
-      const { status, headers } = await t.fetch(`/assets/up/${encodeURIComponent(name.toLowerCase())}`);
-      expect([status, headers.get("x-content-type-options"), headers.get("content-security-policy")], name).toEqual([
-        200,
-        "nosniff",
-        "sandbox; default-src 'none'",
-      ]);
-      return headers.get("content-disposition");
-    };
-    expect(await disposition("Page.html", "text/html")).toBe("attachment; filename*=UTF-8''Page.html");
-    expect(await disposition("Logo.svg", "image/svg+xml")).toBe("attachment; filename*=UTF-8''Logo.svg");
-    expect(await disposition("Feed.xml", "application/xml")).toBe("attachment; filename*=UTF-8''Feed.xml");
-    expect(await disposition("It's (1).pdf", "application/pdf")).toBe("attachment; filename*=UTF-8''It%27s%20%281%29.pdf");
-    expect(await disposition("Photo.png", "image/png")).toBe("inline; filename*=UTF-8''Photo.png");
+  // Uploads a file and answers how a browser is told to treat it, from the first answer and from the kept copy.
+  const headersOf = async (name: string, type: string) => {
+    const path = `/up/${name.toLowerCase()}`;
+    await call("upload_asset", { file: new File(["<script>alert(1)</script>"], name, { type }), path });
+    const answers = [];
+    for (const kept of ["miss", "hit"]) {
+      const { status, headers } = await t.fetch(`/assets${encodeURI(path)}`);
+      expect([status, headers.get("platform-cache"), headers.get("x-content-type-options")], name).toEqual([200, kept, "nosniff"]);
+      // No stored file may become a service worker, which would outlive the page that registered it.
+      expect(headers.get("service-worker-allowed"), name).toBe("https://none.invalid/");
+      answers.push([headers.get("content-disposition"), headers.get("content-security-policy")]);
+    }
+    expect(answers[1]).toEqual(answers[0]);
+    return answers[0];
+  };
+  const LOCKED = "sandbox; default-src 'none'";
+
+  it("downloads SVG, XML and PDF under the file's own name, sandboxed, and shows a photo", async () => {
+    expect(await headersOf("Logo.svg", "image/svg+xml")).toEqual(["attachment; filename*=UTF-8''Logo.svg", LOCKED]);
+    expect(await headersOf("Feed.xml", "application/xml")).toEqual(["attachment; filename*=UTF-8''Feed.xml", LOCKED]);
+    expect(await headersOf("Page.xhtml", "application/xhtml+xml")).toEqual(["attachment; filename*=UTF-8''Page.xhtml", LOCKED]);
+    expect(await headersOf("It's (1).pdf", "application/pdf")).toEqual(["attachment; filename*=UTF-8''It%27s%20%281%29.pdf", LOCKED]);
+    expect(await headersOf("Photo.png", "image/png")).toEqual(["inline; filename*=UTF-8''Photo.png", LOCKED]);
+  });
+
+  it("shows HTML, for a page to frame, in an origin of its own that holds no session", async () => {
+    const shown = ["inline; filename*=UTF-8''Clip.html", "sandbox allow-scripts"];
+    expect(await headersOf("Clip.html", "text/html")).toEqual(shown);
+    expect(await headersOf("Clip.html", "Text/HTML; charset=utf-8")).toEqual(shown);
+  });
+
+  it("sends a script with no policy, which would stop a worker it starts, and still downloads it", async () => {
+    for (const type of ["text/javascript", "application/javascript; charset=utf-8", "application/x-javascript"])
+      expect(await headersOf("Worker.js", type)).toEqual(["attachment; filename*=UTF-8''Worker.js", null]);
   });
 });
 
@@ -190,6 +207,16 @@ describe("/favicon.ico", () => {
     const response = await t.fetch("/favicon.ico");
     expect(response.headers.get("content-type")).toBe("image/svg+xml");
     expect(await response.text()).toBe("favicon.svg");
+  });
+
+  it("is never shown as a page, whatever type its upload gave", async () => {
+    const file = new File(["<script>alert(1)</script>"], "favicon.svg", { type: "text/html" });
+    await call("upload_asset", { file, path: "/root/favicon.svg" });
+    const { headers } = await t.fetch("/favicon.ico");
+    expect(["content-type", "content-security-policy"].map((name) => headers.get(name))).toEqual([
+      "image/svg+xml",
+      "sandbox; default-src 'none'",
+    ]);
   });
 
   it("is never a script, so it cannot be a service worker over the whole site", async () => {
