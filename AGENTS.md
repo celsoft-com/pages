@@ -82,6 +82,7 @@ schema, `invalidates: "all"` and the `site` access point.
   - `/favicon.ico`: the site icon.
 - **Static files** are `dist/`, served before the Worker: the admin and the drop page's script and
   styles, which Vite builds there, and [public/](public)'s files, such as `robots.txt`, which Vite copies in beside it.
+  Their headers are in [public/_headers](public/_headers), which Cloudflare reads; `testApp` sends none of them.
 - **Storage:** every page, collection and asset is a file in `app.files`
   ([store.ts](src/store.ts) names them: `pages/<path>.json`, `data/<path>.json`,
   `asset-files/<uuid>`), and the file is the truth. An asset's row names the file its bytes are in, and one with
@@ -561,6 +562,12 @@ schema, `invalidates: "all"` and the `site` access point.
   `/invites`; the admin links to them and never rebuilds them. It is the owner's, and says so to anyone else
   rather than showing screens that refuse every action. [admin.test.ts](src/admin.test.ts) checks how it is
   served, which is what a test can reach; the screens themselves are checked on a preview.
+- **No page on the site can hold a screen that shows a secret or acts.** An old page, or one with full access,
+  shares the site's address, so it could read or press any screen it opened or framed. The platform's screens,
+  the drop page and the admin each send `Cross-Origin-Opener-Policy: same-origin` and refuse frames, and
+  [screen-headers.test.ts](src/screen-headers.test.ts) holds all three to it; a new screen of that kind joins it.
+  Never have one of them wait on a window it opened or that opened it. This does not stop such a page from
+  calling the API as its reader, or fetching a preview: only taking its full access away does.
 - **The admin asks its own questions.** No `confirm`, no `alert`, no `prompt`, and no dialog the browser draws:
   they are unstyled, name the origin instead of the site, and on a phone arrive detached from whatever was
   tapped. A destructive button becomes its own confirmation where it was pressed, stated in full, and a second

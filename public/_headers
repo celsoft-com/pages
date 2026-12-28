@@ -1,0 +1,8 @@
+# What Cloudflare sends with the static files, the admin among them. No window that opened the admin and no page
+# that frames it can read it or press its buttons: a new share link is shown there. A stored page is not a static
+# file, so none of this reaches one.
+/admin/*
+  Cross-Origin-Opener-Policy: same-origin
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
